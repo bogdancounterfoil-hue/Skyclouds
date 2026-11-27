@@ -22,19 +22,11 @@ import org.joml.Matrix4f;
 
 @EventBusSubscriber(modid = SkyCloudsMod.MOD_ID, value = Dist.CLIENT)
 public final class CloudRenderer {
-    private static final int CELL = 4;
-    private static final int SNAP = 4;
     private static final float STEP = 2.0f;
     private static final float MAX_H = 16.0f;
 
-    private static VertexBuffer buffer;
-    private static boolean hasMesh;
-
-    private static int builtAnchorX = Integer.MIN_VALUE;
-    private static int builtAnchorZ = Integer.MIN_VALUE;
-    private static int builtWindCells = Integer.MIN_VALUE;
-    private static int builtRadius = -1;
-    private static double builtCoverage = -1;
+    private static final Layer NEAR = new Layer(4, 4, 30);
+    private static final Layer FAR = new Layer(16, 2, 200);
 
     private CloudRenderer() {}
 
@@ -49,24 +41,23 @@ public final class CloudRenderer {
 
         float partial = event.getPartialTick().getGameTimeDeltaPartialTick(false);
         Vec3 cam = event.getCamera().getPosition();
+        long gameTime = level.getGameTime();
+        double wind = (gameTime + partial) * CloudConfig.WIND_SPEED.get();
 
-        double time = level.getGameTime() + partial;
-        double wind = time * CloudConfig.WIND_SPEED.get();
-        int windCells = Mth.floor(wind / CELL);
-        float windFrac = (float) (wind - (double) windCells * CELL);
-
-        int camCellX = Mth.floor(cam.x / CELL);
-        int camCellZ = Mth.floor(cam.z / CELL);
-        int anchorX = Math.floorDiv(camCellX, SNAP) * SNAP;
-        int anchorZ = Math.floorDiv(camCellZ, SNAP) * SNAP;
-        int radius = CloudConfig.RADIUS.get();
+        int nearBlocks = CloudConfig.RADIUS.get() * 6;
+        int farBlocks = CloudConfig.FAR_DISTANCE.get();
         double coverage = CloudConfig.COVERAGE.get();
+        boolean farOn = farBlocks > nearBlocks;
 
-        if (anchorX != builtAnchorX || anchorZ != builtAnchorZ || windCells != builtWindCells
-                || radius != builtRadius || coverage != builtCoverage) {
-            rebuild(anchorX, anchorZ, windCells, radius, (float) coverage);
+        boolean rebuilt = NEAR.update(cam, wind, gameTime, nearBlocks / 4, 0, farOn ? 0.0f : 0.12f, coverage);
+        if (farOn) {
+            if (!rebuilt) {
+                FAR.update(cam, wind, gameTime, farBlocks / 16, Math.max(0, nearBlocks - 80) / 16, 0.25f, coverage);
+            }
+        } else {
+            FAR.clear();
         }
-        if (!hasMesh) return;
+        if (!NEAR.has && !FAR.has) return;
 
         float tod = level.getTimeOfDay(partial);
         float day = Mth.clamp(Mth.cos(tod * Mth.TWO_PI) * 2.0f + 0.5f, 0.0f, 1.0f);
@@ -85,15 +76,11 @@ public final class CloudRenderer {
         RenderSystem.setShader(GameRenderer::getPositionColorShader);
         RenderSystem.setShaderColor(r, g, b, 1.0f);
 
-        Matrix4f modelView = new Matrix4f(event.getModelViewMatrix());
-        modelView.translate(
-                (float) ((double) anchorX * CELL + windFrac - cam.x),
-                (float) (CloudConfig.HEIGHT.get() - cam.y),
-                (float) ((double) anchorZ * CELL - cam.z));
-
-        buffer.bind();
-        buffer.drawWithShader(modelView, event.getProjectionMatrix(), RenderSystem.getShader());
-        VertexBuffer.unbind();
+        int height = CloudConfig.HEIGHT.get();
+        Matrix4f modelView = event.getModelViewMatrix();
+        Matrix4f projection = event.getProjectionMatrix();
+        FAR.draw(modelView, projection, cam, wind, height);
+        NEAR.draw(modelView, projection, cam, wind, height);
 
         RenderSystem.setShaderColor(1.0f, 1.0f, 1.0f, 1.0f);
         RenderSystem.enableCull();
@@ -102,137 +89,206 @@ public final class CloudRenderer {
 
     @SubscribeEvent
     public static void onLogout(ClientPlayerNetworkEvent.LoggingOut event) {
-        closeBuffer();
-        builtAnchorX = Integer.MIN_VALUE;
+        NEAR.clear();
+        FAR.clear();
     }
 
-    private static void rebuild(int anchorX, int anchorZ, int windCells, int radius, float coverage) {
-        builtAnchorX = anchorX;
-        builtAnchorZ = anchorZ;
-        builtWindCells = windCells;
-        builtRadius = radius;
-        builtCoverage = coverage;
+    private static final class Layer {
+        final int cell;
+        final int snap;
+        final int morphTicks;
 
-        int rc = radius * 3 / 2;
-        int size = 2 * rc + 3;
-        float base = 1.0f - coverage;
+        VertexBuffer buffer;
+        boolean has;
 
-        int[] hq = new int[size * size];
-        float[] var = new float[size * size];
-        for (int i = 0; i < size; i++) {
-            int wx = anchorX - rc - 1 + i - windCells;
-            for (int j = 0; j < size; j++) {
-                int wz = anchorZ - rc - 1 + j;
-                float d = density(wx, wz);
-                float t = Mth.clamp((d - base) / 0.25f, 0.0f, 1.0f);
-                int idx = i * size + j;
-                if (t <= 0.0f) {
-                    hq[idx] = 0;
-                } else {
-                    hq[idx] = Math.max(1, Math.round(MAX_H * Mth.sqrt(t) / STEP));
-                }
-                var[idx] = valueNoise(wx * 0.8f, wz * 0.8f, 7);
+        int bAx = Integer.MIN_VALUE;
+        int bAz = Integer.MIN_VALUE;
+        int bWind = Integer.MIN_VALUE;
+        int bRc = -1;
+        int bInner = -1;
+        double bCov = -1;
+        long bMorph = -1;
+
+        Layer(int cell, int snap, int morphTicks) {
+            this.cell = cell;
+            this.snap = snap;
+            this.morphTicks = morphTicks;
+        }
+
+        void clear() {
+            if (buffer != null) {
+                buffer.close();
+                buffer = null;
             }
+            has = false;
+            bAx = Integer.MIN_VALUE;
+            bRc = -1;
         }
 
-        BufferBuilder bb = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+        boolean update(Vec3 cam, double wind, long gameTime, int rc, int inner, float fadeRatio, double coverage) {
+            int camCellX = Mth.floor(cam.x / cell);
+            int camCellZ = Mth.floor(cam.z / cell);
+            int ax = Math.floorDiv(camCellX, snap) * snap;
+            int az = Math.floorDiv(camCellZ, snap) * snap;
+            int wc = Mth.floor(wind / cell);
+            long morph = gameTime / morphTicks;
 
-        for (int i = 1; i < size - 1; i++) {
-            float x0 = (i - 1 - rc) * (float) CELL;
-            float x1 = x0 + CELL;
-            for (int j = 1; j < size - 1; j++) {
-                int idx = i * size + j;
-                int h = hq[idx];
-                if (h <= 0) continue;
+            if (ax == bAx && az == bAz && wc == bWind && rc == bRc && inner == bInner
+                    && coverage == bCov && morph == bMorph) {
+                return false;
+            }
+            rebuild(ax, az, wc, rc, inner, fadeRatio, (float) coverage, gameTime);
+            bAx = ax;
+            bAz = az;
+            bWind = wc;
+            bRc = rc;
+            bInner = inner;
+            bCov = coverage;
+            bMorph = morph;
+            return true;
+        }
 
-                float dx = i - 1 - rc;
-                float dz = j - 1 - rc;
-                float dist = Mth.sqrt(dx * dx + dz * dz);
-                float fade = Mth.clamp((1.0f - dist / rc) * 8.0f, 0.0f, 1.0f);
-                if (fade <= 0.02f) continue;
+        void draw(Matrix4f modelViewBase, Matrix4f projection, Vec3 cam, double wind, int height) {
+            if (!has || buffer == null) return;
+            Matrix4f mv = new Matrix4f(modelViewBase);
+            mv.translate(
+                    (float) ((double) bAx * cell + (wind - (double) bWind * cell) - cam.x),
+                    (float) (height - cam.y),
+                    (float) ((double) bAz * cell - cam.z));
+            buffer.bind();
+            buffer.drawWithShader(mv, projection, RenderSystem.getShader());
+            VertexBuffer.unbind();
+        }
 
-                float z0 = (j - 1 - rc) * (float) CELL;
-                float z1 = z0 + CELL;
-                float yTop = h * STEP;
-                float bs = bottomShade(h);
+        void rebuild(int ax, int az, int windCells, int rc, int inner, float fadeRatio, float coverage, long gameTime) {
+            int size = 2 * rc + 3;
+            float base = 1.0f - coverage;
+            float time = (float) (gameTime % 100000000L);
+            int octaves = cell >= 8 ? 2 : 4;
+            float varFreq = 0.8f / cell;
 
-                float topShade = 0.95f + 0.05f * var[idx];
-                quadY(bb, x0, x1, yTop, z0, z1, color(topShade, fade));
+            int[] hq = new int[size * size];
+            float[] var = new float[size * size];
+            float[] mood = new float[size * size];
+            float[] bsh = new float[size * size];
 
-                int c00 = color(cornerShade(hq, size, i, j), fade);
-                int c01 = color(cornerShade(hq, size, i, j + 1), fade);
-                int c11 = color(cornerShade(hq, size, i + 1, j + 1), fade);
-                int c10 = color(cornerShade(hq, size, i + 1, j), fade);
-                bb.addVertex(x0, 0.0f, z0).setColor(c00);
-                bb.addVertex(x0, 0.0f, z1).setColor(c01);
-                bb.addVertex(x1, 0.0f, z1).setColor(c11);
-                bb.addVertex(x1, 0.0f, z0).setColor(c10);
+            for (int i = 0; i < size; i++) {
+                float x = (float) (ax - rc - 1 + i - windCells) * cell + cell * 0.5f;
+                for (int j = 0; j < size; j++) {
+                    float z = (float) (az - rc - 1 + j) * cell + cell * 0.5f;
+                    int idx = i * size + j;
 
-                int west = hq[(i - 1) * size + j];
-                int east = hq[(i + 1) * size + j];
-                int north = hq[i * size + (j - 1)];
-                int south = hq[i * size + (j + 1)];
-
-                if (west < h) {
-                    float yLow = west * STEP;
-                    quadX(bb, x0, yLow, yTop, z0, z1,
-                            color(sideShade(yLow, bs, 0.86f), fade), color(sideShade(yTop, bs, 0.86f), fade));
-                }
-                if (east < h) {
-                    float yLow = east * STEP;
-                    quadX(bb, x1, yLow, yTop, z0, z1,
-                            color(sideShade(yLow, bs, 0.92f), fade), color(sideShade(yTop, bs, 0.92f), fade));
-                }
-                if (north < h) {
-                    float yLow = north * STEP;
-                    quadZ(bb, z0, yLow, yTop, x0, x1,
-                            color(sideShade(yLow, bs, 0.88f), fade), color(sideShade(yTop, bs, 0.88f), fade));
-                }
-                if (south < h) {
-                    float yLow = south * STEP;
-                    quadZ(bb, z1, yLow, yTop, x0, x1,
-                            color(sideShade(yLow, bs, 0.96f), fade), color(sideShade(yTop, bs, 0.96f), fade));
+                    float d = density(x, z, time, octaves);
+                    float t = Mth.clamp((d - base) / 0.25f, 0.0f, 1.0f);
+                    if (t <= 0.0f) {
+                        hq[idx] = 0;
+                    } else {
+                        hq[idx] = Math.max(1, Math.round(MAX_H * Mth.sqrt(t) / STEP));
+                    }
+                    var[idx] = noise3(x * varFreq, z * varFreq, time * 0.001f, 7);
+                    float m = noise3(x * 0.007f, z * 0.007f, time * 0.0005f, 13);
+                    mood[idx] = Mth.clamp((m - 0.5f) * 1.8f + 0.5f, 0.0f, 1.0f);
+                    float thick = Mth.clamp(hq[idx] * STEP / MAX_H, 0.0f, 1.0f);
+                    bsh[idx] = (0.93f - 0.32f * thick) * (1.0f - 0.30f * mood[idx]);
                 }
             }
-        }
 
-        MeshData mesh = bb.build();
-        closeBuffer();
-        if (mesh == null) {
-            hasMesh = false;
-            return;
+            BufferBuilder bb = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+
+            for (int i = 1; i < size - 1; i++) {
+                float x0 = (i - 1 - rc) * (float) cell;
+                float x1 = x0 + cell;
+                for (int j = 1; j < size - 1; j++) {
+                    int idx = i * size + j;
+                    int h = hq[idx];
+                    if (h <= 0) continue;
+
+                    float dx = i - 1 - rc;
+                    float dz = j - 1 - rc;
+                    float dist = Mth.sqrt(dx * dx + dz * dz);
+                    if (dist < inner) continue;
+                    float fade = 1.0f;
+                    if (fadeRatio > 0.0f) {
+                        fade = Mth.clamp((1.0f - dist / rc) / fadeRatio, 0.0f, 1.0f);
+                        if (fade <= 0.02f) continue;
+                    }
+
+                    float z0 = (j - 1 - rc) * (float) cell;
+                    float z1 = z0 + cell;
+                    float yTop = h * STEP;
+                    float bs = bsh[idx];
+                    float topEnd = 0.98f * (1.0f - 0.12f * mood[idx]);
+
+                    float topShade = (0.95f + 0.05f * var[idx]) * (1.0f - 0.12f * mood[idx]);
+                    quadY(bb, x0, x1, yTop, z0, z1, color(topShade, fade));
+
+                    int c00 = color(corner(bsh, size, i, j), fade);
+                    int c01 = color(corner(bsh, size, i, j + 1), fade);
+                    int c11 = color(corner(bsh, size, i + 1, j + 1), fade);
+                    int c10 = color(corner(bsh, size, i + 1, j), fade);
+                    bb.addVertex(x0, 0.0f, z0).setColor(c00);
+                    bb.addVertex(x0, 0.0f, z1).setColor(c01);
+                    bb.addVertex(x1, 0.0f, z1).setColor(c11);
+                    bb.addVertex(x1, 0.0f, z0).setColor(c10);
+
+                    int west = hq[(i - 1) * size + j];
+                    int east = hq[(i + 1) * size + j];
+                    int north = hq[i * size + (j - 1)];
+                    int south = hq[i * size + (j + 1)];
+
+                    if (west < h) {
+                        float yLow = west * STEP;
+                        quadX(bb, x0, yLow, yTop, z0, z1,
+                                color(sideShade(yLow, bs, topEnd, 0.86f), fade),
+                                color(sideShade(yTop, bs, topEnd, 0.86f), fade));
+                    }
+                    if (east < h) {
+                        float yLow = east * STEP;
+                        quadX(bb, x1, yLow, yTop, z0, z1,
+                                color(sideShade(yLow, bs, topEnd, 0.92f), fade),
+                                color(sideShade(yTop, bs, topEnd, 0.92f), fade));
+                    }
+                    if (north < h) {
+                        float yLow = north * STEP;
+                        quadZ(bb, z0, yLow, yTop, x0, x1,
+                                color(sideShade(yLow, bs, topEnd, 0.88f), fade),
+                                color(sideShade(yTop, bs, topEnd, 0.88f), fade));
+                    }
+                    if (south < h) {
+                        float yLow = south * STEP;
+                        quadZ(bb, z1, yLow, yTop, x0, x1,
+                                color(sideShade(yLow, bs, topEnd, 0.96f), fade),
+                                color(sideShade(yTop, bs, topEnd, 0.96f), fade));
+                    }
+                }
+            }
+
+            MeshData mesh = bb.build();
+            if (mesh == null) {
+                has = false;
+                return;
+            }
+            if (buffer == null) {
+                buffer = new VertexBuffer(VertexBuffer.Usage.STATIC);
+            }
+            buffer.bind();
+            buffer.upload(mesh);
+            VertexBuffer.unbind();
+            has = true;
         }
-        buffer = new VertexBuffer(VertexBuffer.Usage.STATIC);
-        buffer.bind();
-        buffer.upload(mesh);
-        VertexBuffer.unbind();
-        hasMesh = true;
     }
 
-    private static void closeBuffer() {
-        if (buffer != null) {
-            buffer.close();
-            buffer = null;
-        }
-        hasMesh = false;
-    }
-
-    private static float bottomShade(int h) {
-        float thick = Mth.clamp(h * STEP / MAX_H, 0.0f, 1.0f);
-        return 0.93f - 0.32f * thick;
-    }
-
-    private static float cornerShade(int[] hq, int size, int a, int b) {
-        float sum = bottomShade(hq[(a - 1) * size + (b - 1)])
-                + bottomShade(hq[a * size + (b - 1)])
-                + bottomShade(hq[(a - 1) * size + b])
-                + bottomShade(hq[a * size + b]);
+    private static float corner(float[] bsh, int size, int a, int b) {
+        float sum = bsh[(a - 1) * size + (b - 1)]
+                + bsh[a * size + (b - 1)]
+                + bsh[(a - 1) * size + b]
+                + bsh[a * size + b];
         return sum * 0.25f;
     }
 
-    private static float sideShade(float y, float bottom, float dir) {
+    private static float sideShade(float y, float bottom, float top, float dir) {
         float k = Mth.clamp(y / (MAX_H * 0.9f), 0.0f, 1.0f);
-        return (bottom + (0.98f - bottom) * k) * dir;
+        return (bottom + (top - bottom) * k) * dir;
     }
 
     private static int color(float shade, float alpha) {
@@ -263,32 +319,43 @@ public final class CloudRenderer {
         bb.addVertex(x0, yHigh, z).setColor(cHigh);
     }
 
-    private static float hash(int x, int z, int seed) {
-        int h = x * 374761393 + z * 668265263 + seed * 1274126177;
+    private static float hash3(int x, int z, int t, int seed) {
+        int h = x * 374761393 + z * 668265263 + t * 362437 + seed * 1274126177;
         h = (h ^ (h >>> 13)) * 1274126177;
         h ^= h >>> 16;
         return (h & 0xFFFFFF) / (float) 0xFFFFFF;
     }
 
-    private static float valueNoise(float x, float z, int seed) {
+    private static float noise3(float x, float z, float t, int seed) {
         int xi = Mth.floor(x);
         int zi = Mth.floor(z);
+        int ti = Mth.floor(t);
         float xf = x - xi;
         float zf = z - zi;
+        float tf = t - ti;
         float u = xf * xf * (3.0f - 2.0f * xf);
         float v = zf * zf * (3.0f - 2.0f * zf);
-        float a = hash(xi, zi, seed);
-        float b = hash(xi + 1, zi, seed);
-        float c = hash(xi, zi + 1, seed);
-        float d = hash(xi + 1, zi + 1, seed);
-        return Mth.lerp(v, Mth.lerp(u, a, b), Mth.lerp(u, c, d));
+        float w = tf * tf * (3.0f - 2.0f * tf);
+
+        float a0 = Mth.lerp(u, hash3(xi, zi, ti, seed), hash3(xi + 1, zi, ti, seed));
+        float b0 = Mth.lerp(u, hash3(xi, zi + 1, ti, seed), hash3(xi + 1, zi + 1, ti, seed));
+        float a1 = Mth.lerp(u, hash3(xi, zi, ti + 1, seed), hash3(xi + 1, zi, ti + 1, seed));
+        float b1 = Mth.lerp(u, hash3(xi, zi + 1, ti + 1, seed), hash3(xi + 1, zi + 1, ti + 1, seed));
+        return Mth.lerp(w, Mth.lerp(v, a0, b0), Mth.lerp(v, a1, b1));
     }
 
-    private static float density(int cx, int cz) {
-        float raw = valueNoise(cx * 0.047f, cz * 0.047f, 1) * 0.50f
-                + valueNoise(cx * 0.12f, cz * 0.12f, 2) * 0.26f
-                + valueNoise(cx * 0.30f, cz * 0.30f, 3) * 0.16f
-                + valueNoise(cx * 0.75f, cz * 0.75f, 4) * 0.08f;
-        return Mth.clamp((raw - 0.5f) * 1.6f + 0.5f, 0.0f, 1.0f);
+    private static float density(float x, float z, float time, int octaves) {
+        float raw = noise3(x * 0.01175f, z * 0.01175f, time * 0.0008f, 1) * 0.50f
+                + noise3(x * 0.03f, z * 0.03f, time * 0.0014f, 2) * 0.26f;
+        if (octaves > 2) {
+            raw += noise3(x * 0.075f, z * 0.075f, time * 0.0025f, 3) * 0.16f
+                    + noise3(x * 0.1875f, z * 0.1875f, time * 0.004f, 4) * 0.08f;
+        } else {
+            raw = raw / 0.76f;
+        }
+        float d = Mth.clamp((raw - 0.5f) * 1.6f + 0.5f, 0.0f, 1.0f);
+
+        float life = noise3(x * 0.004f, z * 0.004f, time * 0.0004f, 11);
+        return Mth.clamp(d + (life - 0.5f) * 0.5f, 0.0f, 1.0f);
     }
 }
