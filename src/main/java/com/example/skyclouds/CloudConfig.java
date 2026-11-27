@@ -10,12 +10,16 @@ public final class CloudConfig {
             .define("enabled", true);
 
     public static final ModConfigSpec.IntValue RADIUS = B
-            .comment("Cloud radius in cells (1 cell = 6 blocks). Lower = faster")
+            .comment("Detailed cloud radius in cells (1 cell = 6 blocks). Lower = faster")
             .defineInRange("radiusCells", 28, 8, 64);
+
+    public static final ModConfigSpec.IntValue FAR_DISTANCE = B
+            .comment("Distance in blocks to which low-detail distant clouds are drawn. 0 = off. Lower = faster")
+            .defineInRange("farDistance", 1000, 0, 2000);
 
     public static final ModConfigSpec.IntValue HEIGHT = B
             .comment("Cloud base height")
-            .defineInRange("cloudHeight", 192, 80, 320);
+            .defineInRange("cloudBaseHeight", 150, 70, 320);
 
     public static final ModConfigSpec.DoubleValue COVERAGE = B
             .comment("Sky coverage (0.1 - 0.9)")
