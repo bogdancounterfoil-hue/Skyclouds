@@ -29,6 +29,14 @@ public final class CloudConfig {
             .comment("Wind speed, blocks per tick")
             .defineInRange("windSpeed", 0.05, 0.0, 2.0);
 
+    public static final ModConfigSpec.BooleanValue NATURAL_STORMS = B
+            .comment("Storms form on their own from clouds. Summoned storms (/vortex summon) work either way")
+            .define("naturalStorms", true);
+
+    public static final ModConfigSpec.BooleanValue RAIN = B
+            .comment("Draw rain (and play rain sound) under storm clouds")
+            .define("rain", true);
+
     public static final ModConfigSpec SPEC = B.build();
 
     private CloudConfig() {}
