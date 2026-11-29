@@ -22,6 +22,10 @@ final class Projection {
      * Стиснення навколо камери зберігає кути, тож на екрані об'єкт виглядає так само,
      * а не зникає за межею відсікання.
      */
+    static float cellScale(float far, float centerDist, Storms.Cell c) {
+        return scaleFor(far, centerDist + 1.5f * c.radius + 250.0f + (c.sup ? SupercellRenderer.TOWER : 0.0f));
+    }
+
     static float scaleFor(float far, float extent) {
         float limit = far * 0.95f;
         return extent <= limit ? 1.0f : limit / extent;

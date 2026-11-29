@@ -15,14 +15,15 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Стовпи дощу: світло-сірі напівпрозорі завіси від низу хмари до землі, видно здалеку.
- * Вертикальні смуги мають різну прозорість, верх розчиняється в хмарі, низ у серпанку.
+ * Стовпи дощу: світло-сірі завіси від низу хмари до землі, видно здалеку. Є лише під великими
+ * грозами й суперкоміркою. Вертикальні смуги мають різну прозорість, верх розчиняється в хмарі.
+ * Низ іде нижче за рівень землі: за межею прорисовки світу землі немає, тож стовп вгрузає в обрій.
  * Поблизу завіса зникає, і далі працюють справжні краплі з RainRenderer.
  * Спалах блискавки підсвічує стовп.
  */
 final class RainShafts {
     private static final int SEG = 22;       // сегментів по колу
-    private static final int MAXCELLS = 14;
+    private static final int MAXCELLS = 8;
     private static VertexBuffer buffer;
 
     private RainShafts() {}
@@ -49,7 +50,7 @@ final class RainShafts {
         List<Storms.Cell> list = new ArrayList<>();
         for (int i = 0; i < Storms.activeSize(); i++) {
             Storms.Cell c = Storms.active(i);
-            if (c.amp(time) > 0.25f) list.add(c);
+            if (c.shafts && c.amp(time) > 0.25f) list.add(c);
         }
         if (list.isEmpty()) return;
         list.sort((a, b) -> Double.compare(d2(a, cam, ox, oz, time), d2(b, cam, ox, oz, time)));
@@ -62,34 +63,43 @@ final class RainShafts {
         float wdx = len > 1.0e-6 ? (float) (vx / len) : 1.0f;
         float wdz = len > 1.0e-6 ? (float) (vz / len) : 0.0f;
 
-        float yTop = cloudBase - 4.0f;
-        float yBot = groundY;
-        float hgt = yTop - yBot;
-        if (hgt < 10.0f) return;
-
         BufferBuilder bb = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
         int quads = 0;
-        float lean = 0.12f * hgt;
 
         for (Storms.Cell c : list) {
             float amp = c.amp(time);
             float coreR = c.coreRadius(time);
             if (coreR < 12.0f) continue;
-            double cxw = c.coreX(time) + ox;
-            double czw = c.coreZ(time) + oz;
-            double dx = cxw - cam.x;
-            double dz = czw - cam.z;
+            double dxc = c.cx + ox - cam.x;
+            double dzc = c.cz + oz - cam.z;
+            float centerDist = (float) Math.sqrt(dxc * dxc + dzc * dzc);
+            double dx = c.coreX(time) + ox - cam.x;
+            double dz = c.coreZ(time) + oz - cam.z;
             float dist = (float) Math.sqrt(dx * dx + dz * dz);
             if (dist - coreR > 7000.0f) continue;
-            float k = Projection.scaleFor(far, dist + coreR * 1.3f + hgt);
+            // однаковий множник стиснення з самою хмарою, щоб глибина збігалася
+            float k = Projection.cellScale(far, centerDist, c);
 
-            float strength = Mth.clamp((amp - 0.2f) / 0.5f, 0.0f, 1.0f);
-            float baseA = 0.46f * strength;
+            float yTop = cloudBase - (c.sup ? 8.0f : 4.0f);
+            // за межею прорисовки землі немає: опускаємо низ так, щоб стовп сягав обрію
+            float yBot = Math.min(groundY, (float) cam.y - 0.25f * Math.max(0.0f, dist - 150.0f));
+            float hgt = yTop - yBot;
+            if (hgt < 10.0f) continue;
+            float lean = 0.10f * Math.min(hgt, 120.0f);
+
+            float strength = Mth.clamp((amp - 0.2f) / 0.4f, 0.0f, 1.0f);
+            float baseA = 0.78f * strength;
             float flash = c.flash;
-            float lit = 0.74f + 0.26f * flash;     // світло-сірий, при спалаху світлішає
-            int rr = Mth.clamp((int) (196.0f * (lit + 0.55f * flash)), 0, 255);
-            int gg = Mth.clamp((int) (201.0f * (lit + 0.55f * flash)), 0, 255);
-            int bl = Mth.clamp((int) (212.0f * (lit + 0.45f * flash)), 0, 255);
+            float lit = 0.80f + 0.20f * flash;
+            int rr = Mth.clamp((int) (200.0f * (lit + 0.50f * flash)), 0, 255);
+            int gg = Mth.clamp((int) (205.0f * (lit + 0.50f * flash)), 0, 255);
+            int bl = Mth.clamp((int) (216.0f * (lit + 0.40f * flash)), 0, 255);
+
+            float rx = (float) dx;
+            float rz = (float) dz;
+            float ry = -(float) cam.y;
+            float yMid = yTop - Math.min(26.0f, hgt * 0.3f);
+            float tMid = (yTop - yMid) / hgt;
 
             for (int j = 0; j < SEG; j++) {
                 float a0 = j * (Mth.TWO_PI / SEG);
@@ -107,11 +117,10 @@ final class RainShafts {
                 float ca1 = (float) Math.cos(a1);
                 float sa1 = (float) Math.sin(a1);
 
-                // дві вертикальні смуги на сегмент з різною прозорістю
                 for (int sub = 0; sub < 2; sub++) {
                     float f0 = sub * 0.5f;
                     float f1 = f0 + 0.5f;
-                    float streak = 0.45f + 0.55f * h(c.id, j * 2 + sub, 5);
+                    float streak = 0.62f + 0.38f * h(c.id, j * 2 + sub, 5);
                     float a = baseA * streak;
 
                     float tx0 = Mth.lerp(f0, ca0 * rt0, ca1 * rt1);
@@ -122,34 +131,25 @@ final class RainShafts {
                     float bz0 = Mth.lerp(f0, sa0 * rb0, sa1 * rb1) + wdz * lean;
                     float bx1 = Mth.lerp(f1, ca0 * rb0, ca1 * rb1) + wdx * lean;
                     float bz1 = Mth.lerp(f1, sa0 * rb0, sa1 * rb1) + wdz * lean;
-
-                    // верх: прозорий -> щільний через 25 блоків; низ: легкий серпанок
-                    float fadeB0 = near((float) dx + bx0, (float) dz + bz0);
-                    float fadeB1 = near((float) dx + bx1, (float) dz + bz1);
-
-                    float yMid = yTop - Math.min(26.0f, hgt * 0.3f);
-                    float tMid = (yTop - yMid) / hgt;
-                    // три яруси: верх (прозорий), середина (щільна), низ (напівпрозорий)
                     float mx0 = Mth.lerp(tMid, tx0, bx0);
                     float mz0 = Mth.lerp(tMid, tz0, bz0);
                     float mx1 = Mth.lerp(tMid, tx1, bx1);
                     float mz1 = Mth.lerp(tMid, tz1, bz1);
+
                     float fadeM0 = near((float) dx + mx0, (float) dz + mz0);
                     float fadeM1 = near((float) dx + mx1, (float) dz + mz1);
+                    float fadeB0 = near((float) dx + bx0, (float) dz + bz0);
+                    float fadeB1 = near((float) dx + bx1, (float) dz + bz1);
 
-                    int cTop0 = col(rr, gg, bl, 0.0f);
-                    int cTop1 = cTop0;
+                    int cTop = col(rr, gg, bl, 0.0f);
                     int cMid0 = col(rr, gg, bl, a * fadeM0);
                     int cMid1 = col(rr, gg, bl, a * fadeM1);
-                    int cBot0 = col(rr, gg, bl, a * 0.55f * fadeB0);
-                    int cBot1 = col(rr, gg, bl, a * 0.55f * fadeB1);
+                    int cBot0 = col(rr, gg, bl, a * 0.85f * fadeB0);
+                    int cBot1 = col(rr, gg, bl, a * 0.85f * fadeB1);
 
-                    float rx = (float) dx;
-                    float rz = (float) dz;
-                    float ry = -(float) cam.y;
-                    // верхній ярус
-                    bb.addVertex((rx + tx0) * k, (yTop + ry) * k, (rz + tz0) * k).setColor(cTop0);
-                    bb.addVertex((rx + tx1) * k, (yTop + ry) * k, (rz + tz1) * k).setColor(cTop1);
+                    // верхній ярус: від прозорого до щільного
+                    bb.addVertex((rx + tx0) * k, (yTop + ry) * k, (rz + tz0) * k).setColor(cTop);
+                    bb.addVertex((rx + tx1) * k, (yTop + ry) * k, (rz + tz1) * k).setColor(cTop);
                     bb.addVertex((rx + mx1) * k, (yMid + ry) * k, (rz + mz1) * k).setColor(cMid1);
                     bb.addVertex((rx + mx0) * k, (yMid + ry) * k, (rz + mz0) * k).setColor(cMid0);
                     // нижній ярус

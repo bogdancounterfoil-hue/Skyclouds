@@ -39,8 +39,8 @@ public final class WindEffects {
         ClientLevel level = mc.level;
         if (level == null || mc.player == null || mc.isPaused()) return;
 
-        double vx = Wind.velX();
-        double vz = Wind.velZ();
+        double vx = Wind.localX();
+        double vz = Wind.localZ();
         if (vx * vx + vz * vz < 1.0e-6) return;
 
         BlockPos pos = BlockPos.containing(mc.player.getX(), mc.player.getEyeY(), mc.player.getZ());

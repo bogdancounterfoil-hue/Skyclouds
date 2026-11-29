@@ -271,7 +271,7 @@ final class Lightning {
             double bx = c.cx + ox - cam.x;
             double bz = c.cz + oz - cam.z;
             float dist = (float) Math.sqrt(bx * bx + bz * bz);
-            float k = Projection.scaleFor(far, dist + c.radius * 1.5f + 200.0f);
+            float k = Projection.cellScale(far, dist, c);
             float fl = b.flash;
             int coreA = (int) (255.0f * Math.min(1.0f, fl));
             int glowA = (int) (70.0f * fl);

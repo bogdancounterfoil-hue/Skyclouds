@@ -96,6 +96,12 @@ public final class CloudRenderer {
 
         Lightning.update(time, height, CloudConfig.LIGHTNING.get());
 
+        // під суперкоміркою вітер сильніший, під дощовим стовпом великої грози серпанок
+        float camXs = (float) (cam.x - wx);
+        float camZs = (float) (cam.z - wz);
+        Wind.setBoost(Storms.windBoost(camXs, camZs, time));
+        StormFog.update(cam.y < height ? Storms.fogFactor(camXs, camZs, time) : 0.0f);
+
         if (!NEAR.has && !FAR.has && !HorizonRenderer.has() && Storms.activeSize() == 0) return;
 
         float tod = level.getTimeOfDay(partial);
@@ -106,11 +112,9 @@ public final class CloudRenderer {
         float r = shade;
         float g = shade;
         float b = Math.min(1.0f, shade + (1.0f - day) * 0.08f);
-        // спалах блискавки підсвічує хмари поруч
-        float lit = 1.0f + 0.6f * Lightning.glow(cam, partial);
-        float r2 = Math.min(1.6f, r * lit);
-        float g2 = Math.min(1.6f, g * lit);
-        float b2 = Math.min(1.6f, b * lit);
+        float r2 = r;
+        float g2 = g;
+        float b2 = b;
 
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
@@ -159,6 +163,7 @@ public final class CloudRenderer {
         NEAR.clear();
         FAR.clear();
         HorizonRenderer.clear();
+        StormFog.reset();
         SupercellRenderer.clear();
         RainShafts.clear();
         Lightning.clear();

@@ -16,19 +16,19 @@ import java.util.List;
 
 /**
  * Суперкомірка: об'ємна грозова хмара. Це поверхня обертання навколо вертикальної осі:
- * широкий плаский низ з опущеною "стіною", звужена башта висхідного потоку, що росте вгору,
- * і розпластане ковадло нагорі, зсунуте за вітром. Контур хвилястий (шум за кутом і висотою),
- * а на башті є спіральні смуги, як у фотографій суперкомірок.
+ * широкий плаский низ з опущеною "стіною", башта висхідного потоку, що росте вгору,
+ * і розпластане ковадло нагорі, зсунуте за вітром.
  *
- * Це один невеликий меш (близько 1400 чотирикутників) на хмару, що перебудовується раз на кілька тіків,
- * тому коштує дешево.
+ * Деталі: великі частки, "цвітна капуста" з дрібних клубів, гвинтові смуги на башті (хмара ніби
+ * обертається) і плямисте світло-темне затінення. Колір сіро-білий, але помітно темніший за
+ * звичайні хмари, щоб суперкомірка виділялася.
  */
 final class SupercellRenderer {
     static final float TOWER = 180.0f;   // висота башти при повному розвитку, блоків
-    private static final int NR = 26;    // кільця по висоті
-    private static final int NA = 56;    // сегменти по колу
-    private static final int REBUILD = 5;
-    private static final int MAX = 4;
+    private static final int NR = 34;    // кільця по висоті
+    private static final int NA = 72;    // сегменти по колу
+    private static final int REBUILD = 8;
+    private static final int MAX = 3;
 
     // профіль: радіус (частка R) і висота (частка башти) опорних точок, від низу до верху
     private static final float[] PR = {0.00f, 0.35f, 0.70f, 0.68f, 0.52f, 0.46f, 0.48f, 0.55f, 0.80f, 1.00f, 0.92f, 0.55f, 0.22f, 0.00f};
@@ -88,12 +88,31 @@ final class SupercellRenderer {
                 + 3.0f * (-p0 + 3.0f * p1 - 3.0f * p2 + p3) * u * u);
     }
 
-    /** Хвилястість краю: множник радіуса. Смуги закручені, тому хмара виглядає такою, що обертається. */
-    private static float wobble(float s, float ang, float time, int seed) {
-        float n = CloudRenderer.noise3((float) Math.cos(ang) * 2.2f + s * 3.1f,
-                (float) Math.sin(ang) * 2.2f + s * 2.3f, time * 0.0007f, 60 + seed);
-        float band = 0.045f * (float) Math.sin(s * 40.0f + ang * 1.5f + time * 0.0025f);
-        return 1.0f + (n - 0.5f) * 0.38f + band;
+    // результат shape(): частки різного масштабу для затінення
+    private static float lumpMid;
+    private static float lumpFine;
+
+    /**
+     * Множник радіуса у точці поверхні. Три шари шуму: великі частки, клуби "цвітної капусти"
+     * й дрібні горбики, плюс гвинтова смуга, що йде вгору по башті.
+     */
+    private static float shape(float s, float ang, float yf, float time, int seed) {
+        float ca = (float) Math.cos(ang);
+        float sa = (float) Math.sin(ang);
+        float n1 = CloudRenderer.noise3(ca * 2.2f + s * 3.1f, sa * 2.2f + s * 2.3f, time * 0.0007f, 60 + seed);
+        float n2 = CloudRenderer.noise3(ca * 5.5f + s * 11.0f, sa * 5.5f + s * 7.0f, time * 0.0012f, 80 + seed);
+        float n3 = CloudRenderer.noise3(ca * 13.0f + s * 22.0f, sa * 13.0f + s * 14.0f, time * 0.0020f, 90 + seed);
+        lumpMid = n2;
+        lumpFine = n3;
+
+        // на башті й ковадлі клуби виразні, на низу гладші
+        float bump = Storms.smooth01((yf - 0.08f) / 0.2f) * (1.0f - 0.5f * Storms.smooth01((yf - 0.9f) / 0.1f));
+        // гвинтова смуга: трикутна хвиля вздовж s зі зсувом за кутом
+        float ph = s * 15.0f + ang / Mth.TWO_PI * 2.0f + time * 0.0004f;
+        float tri = Math.abs(ph - (float) Math.floor(ph) - 0.5f) * 2.0f;   // 0..1
+        float helix = (tri - 0.5f) * 0.10f * Storms.smooth01((yf - 0.1f) / 0.15f)
+                * (1.0f - Storms.smooth01((yf - 0.72f) / 0.12f));
+        return 1.0f + (n1 - 0.5f) * 0.34f + (n2 - 0.5f) * 0.20f * bump + (n3 - 0.5f) * 0.06f * bump + helix;
     }
 
     /** Висота башти для даного моменту (росте під час формування). */
@@ -109,9 +128,9 @@ final class SupercellRenderer {
         float R = c.curRadius(time);
         float H = towerHeight(c, time);
         profile(s, TMP);
-        float mult = wobble(s, ang, time, c.id & 15);
-        float rr = TMP[0] * R * mult * margin;
         float yf = Mth.clamp(TMP[1], 0.0f, 1.0f);
+        float mult = shape(s, ang, yf, time, c.id & 15);
+        float rr = TMP[0] * R * mult * margin;
         float tilt = yf * yf * 0.45f * R;
         double vx = Wind.velX();
         double vz = Wind.velZ();
@@ -125,7 +144,6 @@ final class SupercellRenderer {
 
     static void render(Vec3 cam, float partial, float time, int cloudBase, float shadeR, float shadeG,
                        float shadeB, Matrix4f modelView, Matrix4f projection) {
-        // вибираємо найближчі суперкомірки
         List<Storms.Cell> list = new ArrayList<>();
         for (int i = 0; i < Storms.activeSize(); i++) {
             Storms.Cell c = Storms.active(i);
@@ -140,7 +158,6 @@ final class SupercellRenderer {
         list.sort((a, b) -> Double.compare(dist2(a, cam, ox, oz), dist2(b, cam, ox, oz)));
         if (list.size() > MAX) list = list.subList(0, MAX);
 
-        // прибираємо слоти шторму, що зник
         for (int i = SLOTS.size() - 1; i >= 0; i--) {
             if (!list.contains(SLOTS.get(i).cell)) {
                 Slot s = SLOTS.remove(i);
@@ -150,6 +167,7 @@ final class SupercellRenderer {
 
         float far = Projection.far(projection);
         long tick = (long) (time / REBUILD);
+        boolean builtOne = false;
         for (Storms.Cell c : list) {
             Slot slot = null;
             for (Slot s : SLOTS) {
@@ -163,10 +181,11 @@ final class SupercellRenderer {
                 slot.cell = c;
                 SLOTS.add(slot);
             }
-            if (slot.built != tick) {
+            if (slot.built != tick && !builtOne) {
                 // не більше однієї перебудови за кадр, щоб не було стрибків часу кадру
                 rebuild(slot, c, time);
                 slot.built = tick;
+                builtOne = true;
             }
             if (!slot.has) continue;
 
@@ -174,12 +193,12 @@ final class SupercellRenderer {
             double dx = c.cx + ox - cam.x;
             double dz = c.cz + oz - cam.z;
             float dist = (float) Math.sqrt(dx * dx + dz * dz);
-            float extent = dist + 1.4f * c.curRadius(time) + towerHeight(c, time);
-            float k = Projection.scaleFor(far, extent);
+            float k = Projection.cellScale(far, dist, c);
 
-            float glow = 1.0f + 0.9f * c.flash;
-            RenderSystem.setShaderColor(Math.min(1.6f, shadeR * glow), Math.min(1.6f, shadeG * glow),
-                    Math.min(1.6f, shadeB * glow), Math.min(1.0f, amp * 4.0f));
+            // спалах блискавки підсвічує саму суперкомірку
+            float glow = 1.0f + 1.0f * c.flash;
+            RenderSystem.setShaderColor(Math.min(1.7f, shadeR * glow), Math.min(1.7f, shadeG * glow),
+                    Math.min(1.7f, shadeB * glow), Math.min(1.0f, amp * 4.0f));
             Matrix4f mv = new Matrix4f(modelView);
             mv.scale(k, k, k);
             mv.translate((float) dx, (float) (cloudBase - cam.y), (float) dz);
@@ -205,7 +224,6 @@ final class SupercellRenderer {
         float wdx = len > 1.0e-6 ? (float) (vx / len) : 1.0f;
         float wdz = len > 1.0e-6 ? (float) (vz / len) : 0.0f;
 
-        // вершини сітки (NR+1) x (NA+1): позиція й колір
         int rows = NR + 1;
         int cols = NA + 1;
         float[] px = new float[rows * cols];
@@ -237,24 +255,27 @@ final class SupercellRenderer {
                 nr = 0.0f;
                 ny = 1.0f;
             }
-            float height = 0.50f + 0.50f * Mth.clamp(yf + 0.1f, 0.0f, 1.0f);
             for (int j = 0; j < cols; j++) {
                 float ang = (j % NA) * (Mth.TWO_PI / NA);
                 float ca = (float) Math.cos(ang);
                 float sa = (float) Math.sin(ang);
-                float n = CloudRenderer.noise3(ca * 2.2f + s * 3.1f, sa * 2.2f + s * 2.3f, time * 0.0007f, 60 + seed);
-                float mult = 1.0f + (n - 0.5f) * 0.38f + 0.045f * (float) Math.sin(s * 40.0f + ang * 1.5f + time * 0.0025f);
+                float mult = shape(s, ang, yf, time, seed);
+                float mid = lumpMid;
+                float fine = lumpFine;
                 float rr = pr[0] * R * mult;
                 int idx = i * cols + j;
                 px[idx] = rr * ca + wdx * tilt;
                 py[idx] = pr[1] * H;
                 pz[idx] = rr * sa + wdz * tilt;
 
+                // світло: напрямок нормалі до сонця, опуклості світліші, западини темніші
                 float dot = nr * ca * LX + ny * LY + nr * sa * LZ;
-                float lit = 0.50f + 0.50f * Mth.clamp(dot, 0.0f, 1.0f);
-                // опуклості ловлять світло, западини темніші
-                float shade = lit * height * (0.80f + 0.35f * n);
-                col[idx] = CloudRenderer.color(Mth.clamp(shade, 0.0f, 1.0f), 1.0f);
+                float light = Mth.clamp(0.5f + 0.5f * dot, 0.0f, 1.0f);
+                float lump = 0.72f + 0.34f * mid + 0.22f * (fine - 0.5f);
+                float tone = (0.42f + 0.40f * light) * lump + 0.10f * yf;
+                // низ і "стіна" темні, верх башти й ковадла світліші, але все темніше за звичайні хмари
+                if (yf < 0.12f) tone *= 0.82f;
+                col[idx] = CloudRenderer.color(Mth.clamp(tone, 0.12f, 0.92f), 1.0f);
             }
         }
 

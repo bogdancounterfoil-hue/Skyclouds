@@ -19,7 +19,27 @@ public final class Wind {
     private static double tgtZ;
     private static double override = -1.0;   // блоків за тік; менше 0 = автоматично
 
+    private static double boost;           // 0..1: місцеве підсилення під суперкоміркою
+
     private Wind() {}
+
+    /** Бажане підсилення вітру в точці камери; змінюється плавно. */
+    public static void setBoost(double target) {
+        boost += (target - boost) * 0.05;
+    }
+
+    /** Швидкість вітру біля гравця з урахуванням підсилення (блоків за тік). */
+    public static double localX() {
+        double len = Math.sqrt(velX * velX + velZ * velZ);
+        double dx = len > 1.0e-6 ? velX / len : 1.0;
+        return velX * (1.0 + 2.0 * boost) + dx * 0.22 * boost;
+    }
+
+    public static double localZ() {
+        double len = Math.sqrt(velX * velX + velZ * velZ);
+        double dz = len > 1.0e-6 ? velZ / len : 0.0;
+        return velZ * (1.0 + 2.0 * boost) + dz * 0.22 * boost;
+    }
 
     /** Просуває вітер до поточного тіка гри. Викликати раз на кадр. */
     public static void update(long gameTime) {

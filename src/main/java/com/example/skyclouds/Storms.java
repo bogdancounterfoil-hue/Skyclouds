@@ -20,9 +20,9 @@ import java.util.List;
  */
 public final class Storms {
     public enum Size {
-        SMALL("малий", "~1.5 хв", 110.0f, 600.0f, 600.0f, 600.0f, 0.015f),
-        MEDIUM("середній", "~4.5 хв", 220.0f, 1200.0f, 3000.0f, 1200.0f, 0.03f),
-        LARGE("великий", "~11 хв", 450.0f, 2400.0f, 8000.0f, 2400.0f, 0.06f);
+        SMALL("малий", "~1.5 хв", 110.0f, 600.0f, 600.0f, 600.0f, 0.0f),
+        MEDIUM("середній", "~4.5 хв", 220.0f, 1200.0f, 3000.0f, 1200.0f, 0.0f),
+        LARGE("великий", "~11 хв", 450.0f, 2400.0f, 8000.0f, 2400.0f, 0.0f);
 
         public final String label;
         public final String duration;
@@ -64,6 +64,7 @@ public final class Storms {
         final float ph2;
         final boolean natural;
         final boolean sup;      // суперкомірка: об'ємна хмара з баштою й ковадлом
+        final boolean shafts;   // чи малювати стовпи дощу: лише великі грози й суперкомірка
         final float rate;       // ймовірність блискавки за 12 тіків на піку
         float killAt = -1.0f;
         float flash;            // поточна яскравість блискавки 0..1 (рахує Lightning)
@@ -72,6 +73,7 @@ public final class Storms {
              float ph1, float ph2, boolean natural, boolean sup, float rate) {
             this.id = id;
             this.sup = sup;
+            this.shafts = sup || radius >= 340.0f;
             this.rate = rate;
             this.cx = cx;
             this.cz = cz;
@@ -209,7 +211,7 @@ public final class Storms {
         float ph1 = (float) (Math.random() * 6.2832);
         float ph2 = (float) (Math.random() * 6.2832);
         SUMMONED.add(new Cell(nextId++, (float) (worldX - windX), (float) (worldZ - windZ), (float) gameTime,
-                440.0f, 3000.0f, 14000.0f, 3000.0f, ph1, ph2, false, true, 0.12f));
+                440.0f, 3000.0f, 14000.0f, 3000.0f, ph1, ph2, false, true, 0.16f));
         dirty = true;
     }
 
@@ -311,6 +313,41 @@ public final class Storms {
         float best = 0.0f;
         for (int i = 0; i < ACTIVE.size(); i++) {
             float v = ACTIVE.get(i).rainAt(xs, zs, time);
+            if (v > best) best = v;
+        }
+        return best;
+    }
+
+    /** Скільки серпанку 0..1 у точці простору хмар: коли камера під дощовим стовпом великої грози. */
+    static float fogFactor(float xs, float zs, float time) {
+        float best = 0.0f;
+        for (int i = 0; i < ACTIVE.size(); i++) {
+            Cell c = ACTIVE.get(i);
+            if (!c.shafts) continue;
+            float amp = c.amp(time);
+            if (amp < 0.3f) continue;
+            float dx = xs - c.coreX(time);
+            float dz = zs - c.coreZ(time);
+            float reach = c.coreRadius(time) * 1.3f;
+            float d = Mth.sqrt(dx * dx + dz * dz);
+            float v = (1.0f - smooth01(d / reach)) * smooth01((amp - 0.3f) / 0.4f);
+            if (v > best) best = v;
+        }
+        return best;
+    }
+
+    /** Підсилення вітру 0..1 під суперкоміркою: найсильніший біля центру, слабне до 1.2 радіуса. */
+    static float windBoost(float xs, float zs, float time) {
+        float best = 0.0f;
+        for (int i = 0; i < ACTIVE.size(); i++) {
+            Cell c = ACTIVE.get(i);
+            if (!c.sup) continue;
+            float amp = c.amp(time);
+            if (amp <= 0.01f) continue;
+            float dx = xs - c.cx;
+            float dz = zs - c.cz;
+            float d = Mth.sqrt(dx * dx + dz * dz);
+            float v = (1.0f - smooth01(d / (c.curRadius(time) * 1.2f))) * amp;
             if (v > best) best = v;
         }
         return best;

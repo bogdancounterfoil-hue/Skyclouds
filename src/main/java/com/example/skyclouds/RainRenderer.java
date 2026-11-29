@@ -56,8 +56,8 @@ final class RainRenderer {
         if (!any) return;
 
         // вітер нахиляє краплі: верх смужки зсунутий проти вітру
-        float slantX = Mth.clamp((float) (-Wind.velX() * 8.0), -1.5f, 1.5f);
-        float slantZ = Mth.clamp((float) (-Wind.velZ() * 8.0), -1.5f, 1.5f);
+        float slantX = Mth.clamp((float) (-Wind.localX() * 8.0), -1.5f, 1.5f);
+        float slantZ = Mth.clamp((float) (-Wind.localZ() * 8.0), -1.5f, 1.5f);
 
         BufferBuilder bb = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
 
