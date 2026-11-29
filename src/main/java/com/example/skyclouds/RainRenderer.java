@@ -18,7 +18,7 @@ import org.joml.Matrix4f;
 
 /**
  * Локальний дощ: падає тільки там, де над головою шторм, і рухається разом із хмарами.
- * Краплі стоять на сітці в світі, тому не "їздять" за гравцем.
+ * Краплі стоять на сітці в світі, тому не "їздять" за гравцем, але нахиляються від вітру.
  */
 final class RainRenderer {
     private static final int RADIUS = 26;      // радіус дощу навколо гравця, блоків
@@ -62,6 +62,7 @@ final class RainRenderer {
         int steps = (2 * RADIUS) / COL + 2;
         float camX = (float) cam.x;
         float camZ = (float) cam.z;
+        float windStr = WindSystem.strength();
 
         for (int a = 0; a < steps; a++) {
             int bx = cx0 + a * COL;
@@ -88,6 +89,10 @@ final class RainRenderer {
                 if (y0 < yBottom) y0 = yBottom;
                 float y1 = y0 + LEN;
 
+                float windTilt = (FALL_H - f) * 0.045f * windStr;
+                float dropDx0 = dx + windTilt;
+                float dropDx1 = dx + windTilt + 0.05f * windStr;
+
                 float dist = Mth.sqrt(dist2);
                 float hw = 0.02f + 0.0028f * dist;
                 float perpX = -dz / dist * hw;
@@ -95,14 +100,14 @@ final class RainRenderer {
 
                 int alpha = (int) (170.0f * (0.5f + 0.5f * inten));
                 int cBottom = (alpha << 24) | (200 << 16) | (215 << 8) | 235;
-                int cTop = (215 << 8) | (200 << 16) | 235;  // прозорий верх смужки
+                int cTop = (215 << 8) | (200 << 16) | 235;
 
                 float ry0 = y0 - (float) cam.y;
                 float ry1 = y1 - (float) cam.y;
-                bb.addVertex(dx - perpX, ry0, dz - perpZ).setColor(cBottom);
-                bb.addVertex(dx + perpX, ry0, dz + perpZ).setColor(cBottom);
-                bb.addVertex(dx + perpX, ry1, dz + perpZ).setColor(cTop);
-                bb.addVertex(dx - perpX, ry1, dz - perpZ).setColor(cTop);
+                bb.addVertex(dropDx0 - perpX, ry0, dz - perpZ).setColor(cBottom);
+                bb.addVertex(dropDx0 + perpX, ry0, dz + perpZ).setColor(cBottom);
+                bb.addVertex(dropDx1 + perpX, ry1, dz + perpZ).setColor(cTop);
+                bb.addVertex(dropDx1 - perpX, ry1, dz - perpZ).setColor(cTop);
             }
         }
 
