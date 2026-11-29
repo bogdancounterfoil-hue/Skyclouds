@@ -1,9 +1,8 @@
 package com.example.skyclouds;
 
-import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import com.mojang.brigadier.arguments.DoubleArgumentType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
 import net.neoforged.api.distmarker.Dist;
@@ -11,9 +10,15 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.RegisterClientCommandsEvent;
 
+import java.util.Locale;
+
 /**
- * /vortex summon [storm|squall|cyclone|tornado] : призвати явище над гравцем
- * /vortex kill                                  : розсіяти активні явища
+ * /vortex summon storm [small|medium|large]   призвати шторм над гравцем
+ * /vortex summon cyclone | squall | tornado   у меню, але ще не реалізовано
+ * /vortex kill                                розсіяти всі шторми
+ * /vortex wind [auto|швидкість]               показати чи задати вітер (блоків за секунду)
+ *
+ * Це клієнтська команда: шторми й вітер видно тільки вам, вони не змінюють справжню погоду сервера.
  */
 @EventBusSubscriber(modid = SkyCloudsMod.MOD_ID, value = Dist.CLIENT)
 public final class VortexCommand {
@@ -21,48 +26,74 @@ public final class VortexCommand {
 
     @SubscribeEvent
     public static void onRegister(RegisterClientCommandsEvent event) {
-        LiteralArgumentBuilder<CommandSourceStack> summonNode = Commands.literal("summon")
-                .executes(ctx -> executeSummon(ctx.getSource(), Storms.EventType.STORM));
-
-        for (Storms.EventType type : Storms.EventType.values()) {
-            String name = type.name().toLowerCase();
-            summonNode.then(Commands.literal(name)
-                    .executes(ctx -> executeSummon(ctx.getSource(), type)));
-        }
-
         event.getDispatcher().register(
                 Commands.literal("vortex")
-                        .then(summonNode)
-                        .then(Commands.literal("kill").executes(ctx -> {
-                            Minecraft mc = Minecraft.getInstance();
-                            LocalPlayer player = mc.player;
-                            if (player == null || mc.level == null) return 0;
-                            int n = Storms.kill(mc.level.getGameTime());
-                            player.displayClientMessage(
-                                    Component.literal("Явища розсіюються (активних було: " + n
-                                            + "). Природні шторми не з'являтимуться кілька хвилин."), false);
-                            return 1;
-                        })));
+                        .then(Commands.literal("summon")
+                                .then(Commands.literal("storm")
+                                        .executes(ctx -> summonStorm(Storms.Size.MEDIUM))
+                                        .then(Commands.literal("small")
+                                                .executes(ctx -> summonStorm(Storms.Size.SMALL)))
+                                        .then(Commands.literal("medium")
+                                                .executes(ctx -> summonStorm(Storms.Size.MEDIUM)))
+                                        .then(Commands.literal("large")
+                                                .executes(ctx -> summonStorm(Storms.Size.LARGE))))
+                                .then(Commands.literal("cyclone").executes(ctx -> notReady("циклон")))
+                                .then(Commands.literal("squall").executes(ctx -> notReady("шквал")))
+                                .then(Commands.literal("tornado").executes(ctx -> notReady("торнадо"))))
+                        .then(Commands.literal("kill").executes(ctx -> kill()))
+                        .then(Commands.literal("wind")
+                                .executes(ctx -> windInfo())
+                                .then(Commands.literal("auto").executes(ctx -> windAuto()))
+                                .then(Commands.argument("speed", DoubleArgumentType.doubleArg(0.0, 60.0))
+                                        .executes(ctx -> windSet(DoubleArgumentType.getDouble(ctx, "speed"))))));
     }
 
-    private static int executeSummon(CommandSourceStack source, Storms.EventType type) {
+    private static void say(String text) {
+        LocalPlayer player = Minecraft.getInstance().player;
+        if (player != null) {
+            player.displayClientMessage(Component.literal(text), false);
+        }
+    }
+
+    private static int summonStorm(Storms.Size size) {
         Minecraft mc = Minecraft.getInstance();
         LocalPlayer player = mc.player;
         if (player == null || mc.level == null) return 0;
-
         long gameTime = mc.level.getGameTime();
-        WindSystem.updateTick(mc.level, gameTime, player.position());
-        double wind = WindSystem.offsetBlocks();
-        Storms.summon(type, player.getX(), player.getZ(), gameTime, wind);
+        Storms.summon(size, player.getX(), player.getZ(), Wind.x(0.0f), Wind.z(0.0f), gameTime);
+        say("Шторм (" + size.label + ", " + size.duration + ") починає формуватися над вами з наявних хмар.");
+        return 1;
+    }
 
-        String label = switch (type) {
-            case STORM -> "Шторм";
-            case SQUALL -> "Шквал";
-            case CYCLONE -> "Циклон";
-            case TORNADO -> "Торнадо";
-        };
-        player.displayClientMessage(
-                Component.literal(label + " починає формуватися над вами."), false);
+    private static int notReady(String name) {
+        say("Цього ще немає: " + name + ". Пункт у меню вже є, функцію додамо пізніше.");
+        return 0;
+    }
+
+    private static int kill() {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null || mc.level == null) return 0;
+        int n = Storms.kill(mc.level.getGameTime());
+        say("Шторми розсіюються (прикликаних: " + n + "). Природні шторми не з'являтимуться кілька хвилин.");
+        return 1;
+    }
+
+    private static int windInfo() {
+        say(String.format(Locale.ROOT, "Вітер: %.1f блоків/с (%s). Задати: /vortex wind <швидкість>, повернути авто: /vortex wind auto",
+                Wind.speed() * 20.0, Wind.isAuto() ? "авто" : "вручну"));
+        return 1;
+    }
+
+    private static int windSet(double blocksPerSecond) {
+        Wind.setOverride(blocksPerSecond / 20.0);
+        say(String.format(Locale.ROOT, "Вітер задано: %.1f блоків/с. Хмари й шторми плавно прискорюються чи гальмують.",
+                blocksPerSecond));
+        return 1;
+    }
+
+    private static int windAuto() {
+        Wind.auto();
+        say("Вітер знову змінюється сам.");
         return 1;
     }
 }

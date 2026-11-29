@@ -1,0 +1,94 @@
+package com.example.skyclouds;
+
+/**
+ * Вітер. Невидимий сам по собі: він зсуває хмари й шторми, а дощ злегка нахиляє.
+ *
+ * Швидкість і напрям повільно змінюються з часом (від слабкого вітру до сильного).
+ * Зсув хмар це інтеграл швидкості за всі тіки, тому при зміні сили вітру
+ * хмари прискорюються й гальмують плавно, без стрибків.
+ *
+ * Усе вимірюється в блоках і блоках за тік. Один тік це 1/20 секунди.
+ */
+public final class Wind {
+    private static long lastTick = Long.MIN_VALUE;
+    private static double offX;
+    private static double offZ;
+    private static double velX;
+    private static double velZ;
+    private static double tgtX;
+    private static double tgtZ;
+    private static double override = -1.0;   // блоків за тік; менше 0 = автоматично
+
+    private Wind() {}
+
+    /** Просуває вітер до поточного тіка гри. Викликати раз на кадр. */
+    public static void update(long gameTime) {
+        double base = CloudConfig.WIND_SPEED.get();
+        if (lastTick == Long.MIN_VALUE || gameTime < lastTick || gameTime - lastTick > 600L) {
+            // перший кадр, інший світ або довга пауза: не інтегруємо стрибок часу
+            computeTarget(gameTime, base);
+            velX = tgtX;
+            velZ = tgtZ;
+            lastTick = gameTime;
+            return;
+        }
+        while (lastTick < gameTime) {
+            lastTick++;
+            computeTarget(lastTick, base);
+            velX += (tgtX - velX) * 0.02;
+            velZ += (tgtZ - velZ) * 0.02;
+            offX += velX;
+            offZ += velZ;
+        }
+    }
+
+    private static void computeTarget(long tick, double base) {
+        float time = (float) tick;
+        double speed;
+        if (override >= 0.0) {
+            speed = override;
+        } else {
+            float n = CloudRenderer.noise3(0.5f, 0.5f, time * 0.00006f, 41);
+            speed = base * (0.3 + 2.7 * Storms.smooth01((n - 0.15f) / 0.7f));
+        }
+        float a = CloudRenderer.noise3(0.5f, 0.5f, time * 0.00003f, 43);
+        double angle = (a - 0.5f) * 2.4;
+        tgtX = Math.cos(angle) * speed;
+        tgtZ = Math.sin(angle) * speed;
+    }
+
+    /** Зсув хмар по X з урахуванням частини тіка. */
+    public static double x(float partial) {
+        return offX + velX * partial;
+    }
+
+    public static double z(float partial) {
+        return offZ + velZ * partial;
+    }
+
+    public static double velX() {
+        return velX;
+    }
+
+    public static double velZ() {
+        return velZ;
+    }
+
+    /** Поточна швидкість у блоках за тік. */
+    public static double speed() {
+        return Math.sqrt(velX * velX + velZ * velZ);
+    }
+
+    public static boolean isAuto() {
+        return override < 0.0;
+    }
+
+    /** Задати швидкість вручну (блоків за тік). */
+    public static void setOverride(double blocksPerTick) {
+        override = Math.max(0.0, blocksPerTick);
+    }
+
+    public static void auto() {
+        override = -1.0;
+    }
+}

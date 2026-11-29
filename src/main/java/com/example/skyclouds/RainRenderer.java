@@ -18,7 +18,7 @@ import org.joml.Matrix4f;
 
 /**
  * Локальний дощ: падає тільки там, де над головою шторм, і рухається разом із хмарами.
- * Краплі стоять на сітці в світі, тому не "їздять" за гравцем, але нахиляються від вітру.
+ * Краплі стоять на сітці в світі, тому не "їздять" за гравцем. Вітер нахиляє краплі.
  */
 final class RainRenderer {
     private static final int RADIUS = 26;      // радіус дощу навколо гравця, блоків
@@ -35,7 +35,7 @@ final class RainRenderer {
 
     private RainRenderer() {}
 
-    static void render(ClientLevel level, Vec3 cam, double wind, float time, double coverage,
+    static void render(ClientLevel level, Vec3 cam, double windX, double windZ, float time, double coverage,
                        int cloudBase, Matrix4f mv, Matrix4f proj, long gameTime) {
         float base = 1.0f - (float) coverage;
 
@@ -46,14 +46,18 @@ final class RainRenderer {
             float wx = gx0 + i * NODE;
             for (int j = 0; j < G; j++) {
                 float wz = gz0 + j * NODE;
-                float v = rainAt(wx, wz, wind, time, base);
+                float v = rainAt(wx, wz, windX, windZ, time, base);
                 GRID[i * G + j] = v;
                 if (v > 0.01f) any = true;
             }
         }
 
-        playSound(level, cam, wind, time, base, gameTime);
+        playSound(level, cam, windX, windZ, time, base, gameTime);
         if (!any) return;
+
+        // вітер нахиляє краплі: верх смужки зсунутий проти вітру
+        float slantX = Mth.clamp((float) (-Wind.velX() * 8.0), -1.5f, 1.5f);
+        float slantZ = Mth.clamp((float) (-Wind.velZ() * 8.0), -1.5f, 1.5f);
 
         BufferBuilder bb = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
 
@@ -62,7 +66,6 @@ final class RainRenderer {
         int steps = (2 * RADIUS) / COL + 2;
         float camX = (float) cam.x;
         float camZ = (float) cam.z;
-        float windStr = WindSystem.strength();
 
         for (int a = 0; a < steps; a++) {
             int bx = cx0 + a * COL;
@@ -89,10 +92,6 @@ final class RainRenderer {
                 if (y0 < yBottom) y0 = yBottom;
                 float y1 = y0 + LEN;
 
-                float windTilt = (FALL_H - f) * 0.045f * windStr;
-                float dropDx0 = dx + windTilt;
-                float dropDx1 = dx + windTilt + 0.05f * windStr;
-
                 float dist = Mth.sqrt(dist2);
                 float hw = 0.02f + 0.0028f * dist;
                 float perpX = -dz / dist * hw;
@@ -100,14 +99,14 @@ final class RainRenderer {
 
                 int alpha = (int) (170.0f * (0.5f + 0.5f * inten));
                 int cBottom = (alpha << 24) | (200 << 16) | (215 << 8) | 235;
-                int cTop = (215 << 8) | (200 << 16) | 235;
+                int cTop = (200 << 16) | (215 << 8) | 235;  // прозорий верх смужки
 
                 float ry0 = y0 - (float) cam.y;
                 float ry1 = y1 - (float) cam.y;
-                bb.addVertex(dropDx0 - perpX, ry0, dz - perpZ).setColor(cBottom);
-                bb.addVertex(dropDx0 + perpX, ry0, dz + perpZ).setColor(cBottom);
-                bb.addVertex(dropDx1 + perpX, ry1, dz + perpZ).setColor(cTop);
-                bb.addVertex(dropDx1 - perpX, ry1, dz - perpZ).setColor(cTop);
+                bb.addVertex(dx - perpX, ry0, dz - perpZ).setColor(cBottom);
+                bb.addVertex(dx + perpX, ry0, dz + perpZ).setColor(cBottom);
+                bb.addVertex(dx + perpX + slantX, ry1, dz + perpZ + slantZ).setColor(cTop);
+                bb.addVertex(dx - perpX + slantX, ry1, dz - perpZ + slantZ).setColor(cTop);
             }
         }
 
@@ -133,11 +132,12 @@ final class RainRenderer {
     }
 
     /** Сила дощу 0..1 у світовій точці: потрібні і шторм, і справді густа хмара над нею. */
-    static float rainAt(float wx, float wz, double wind, float time, float base) {
-        float xs = (float) (wx - wind);
-        float s = Storms.intensity(xs, wz, time);
+    static float rainAt(float wx, float wz, double windX, double windZ, float time, float base) {
+        float xs = (float) (wx - windX);
+        float zs = (float) (wz - windZ);
+        float s = Storms.intensity(xs, zs, time);
         if (s <= 0.02f) return 0.0f;
-        float d = CloudRenderer.density(xs, wz, time, 4, s);
+        float d = CloudRenderer.density(xs, zs, time, 4, s);
         float t = Mth.clamp((d - base) / 0.25f, 0.0f, 1.0f);
         float thick = Storms.smooth01((t - 0.2f) / 0.5f);
         return Mth.clamp((s - 0.08f) / 0.5f, 0.0f, 1.0f) * thick;
@@ -157,10 +157,11 @@ final class RainRenderer {
         return Mth.lerp(tz, Mth.lerp(tx, a, b), Mth.lerp(tx, c, d));
     }
 
-    private static void playSound(ClientLevel level, Vec3 cam, double wind, float time, float base, long gameTime) {
+    private static void playSound(ClientLevel level, Vec3 cam, double windX, double windZ, float time, float base,
+                                  long gameTime) {
         if (gameTime == lastSound || gameTime % 8L != 0L) return;
         lastSound = gameTime;
-        float inten = rainAt((float) cam.x, (float) cam.z, wind, time, base);
+        float inten = rainAt((float) cam.x, (float) cam.z, windX, windZ, time, base);
         if (inten < 0.05f) return;
         BlockPos pos = BlockPos.containing(cam.x, cam.y, cam.z);
         if (level.canSeeSky(pos)) {

@@ -20,14 +20,29 @@ import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import org.joml.Matrix4f;
 
+/**
+ * Хмари.
+ *
+ * Хмара це гладка поверхня над вузлами сітки: висота рахується у вузлах, а не в центрах
+ * клітинок, тому верх це плавні пагорби, а не квадратні колонки. Низ дзеркальний, але
+ * пологіший, тому хмара має округле "черево". Краї м'яко прозорі там, де хмара тонка,
+ * тож контур не має сходинок.
+ */
 @EventBusSubscriber(modid = SkyCloudsMod.MOD_ID, value = Dist.CLIENT)
 public final class CloudRenderer {
-    private static final float MAX_H = 14.0f;
+    private static final float MAX_H = 16.0f;    // максимальна товщина звичайної хмари, блоків
+    private static final float BELLY = 0.25f;    // на скільки низ хмари провисає, частка від висоти
+    private static final float FADE_H = 2.5f;    // при якій висоті хмара стає непрозорою
 
-    // Дрібніша клітинка й частіше оновлення для плавнішого силуету біля гравця
-    private static final Layer NEAR = new Layer(2, 4, 4, 0.0f);
-    // Дальший шар до обрію з плавнішим квантуванням
-    private static final Layer FAR = new Layer(8, 2, 160, 1.0f);
+    // напрямок світла для затінення нахилів (нормалізований)
+    private static final float LX = 0.367f;
+    private static final float LY = 0.892f;
+    private static final float LZ = 0.262f;
+
+    // детальний шар біля гравця: вузли через 4 блоки, оновлюється кожні 6 тіків
+    private static final Layer NEAR = new Layer(4, 4, 6);
+    // далекий шар до обрію: вузли через 16 блоків, оновлюється кожні 80 тіків
+    private static final Layer FAR = new Layer(16, 2, 80);
 
     private CloudRenderer() {}
 
@@ -44,21 +59,24 @@ public final class CloudRenderer {
         Vec3 cam = event.getCamera().getPosition();
         long gameTime = level.getGameTime();
 
-        WindSystem.updateTick(level, gameTime, cam);
-        double wind = WindSystem.interpolatedOffset(partial);
+        Wind.update(gameTime);
+        double wx = Wind.x(partial);
+        double wz = Wind.z(partial);
 
         Storms.setNatural(CloudConfig.NATURAL_STORMS.get());
-        Storms.tick(gameTime);
+        Storms.prepare((float) (cam.x - wx), (float) (cam.z - wz), (float) gameTime,
+                CloudConfig.STORM_FREQUENCY.get().floatValue());
 
         int nearBlocks = CloudConfig.RADIUS.get() * 6;
         int farBlocks = CloudConfig.FAR_DISTANCE.get();
         double coverage = CloudConfig.COVERAGE.get();
         boolean farOn = farBlocks > nearBlocks;
 
-        boolean rebuilt = NEAR.update(cam, wind, gameTime, nearBlocks / 2, 0, farOn ? 0.0f : 0.14f, coverage);
+        boolean rebuilt = NEAR.update(cam, wx, wz, gameTime, nearBlocks / 4, 0, farOn ? 0.30f : 0.12f, coverage);
         if (farOn) {
+            // не перебудовуємо обидва шари в одному кадрі, щоб не було підвисань
             if (!rebuilt) {
-                FAR.update(cam, wind, gameTime, farBlocks / 8, Math.max(0, nearBlocks - 80) / 8, 0.25f, coverage);
+                FAR.update(cam, wx, wz, gameTime, farBlocks / 16, Math.max(0, nearBlocks - 80) / 16, 0.25f, coverage);
             }
         } else {
             FAR.clear();
@@ -85,11 +103,11 @@ public final class CloudRenderer {
         int height = CloudConfig.HEIGHT.get();
         Matrix4f modelView = event.getModelViewMatrix();
         Matrix4f projection = event.getProjectionMatrix();
-        FAR.draw(modelView, projection, cam, wind, height);
-        NEAR.draw(modelView, projection, cam, wind, height);
+        FAR.draw(modelView, projection, cam, wx, wz, height);
+        NEAR.draw(modelView, projection, cam, wx, wz, height);
 
         if (CloudConfig.RAIN.get() && cam.y < height) {
-            RainRenderer.render(level, cam, wind, (float) (gameTime + partial), coverage,
+            RainRenderer.render(level, cam, wx, wz, (float) gameTime + partial, coverage,
                     height, modelView, projection, gameTime);
         }
 
@@ -105,31 +123,32 @@ public final class CloudRenderer {
         FAR.clear();
         RainRenderer.clear();
         Storms.clear();
-        WindSystem.reset();
     }
 
+    // =====================================================================
+    // Шар хмар: власний буфер, власний крок сітки
+    // =====================================================================
     private static final class Layer {
         final int cell;
         final int snap;
         final int morphTicks;
-        final float quant;
 
         VertexBuffer buffer;
         boolean has;
 
         int bAx = Integer.MIN_VALUE;
         int bAz = Integer.MIN_VALUE;
-        int bWind = Integer.MIN_VALUE;
+        int bWxc = Integer.MIN_VALUE;
+        int bWzc = Integer.MIN_VALUE;
         int bRc = -1;
         int bInner = -1;
         double bCov = -1;
         long bMorph = -1;
 
-        Layer(int cell, int snap, int morphTicks, float quant) {
+        Layer(int cell, int snap, int morphTicks) {
             this.cell = cell;
             this.snap = snap;
             this.morphTicks = morphTicks;
-            this.quant = quant;
         }
 
         void clear() {
@@ -142,22 +161,25 @@ public final class CloudRenderer {
             bRc = -1;
         }
 
-        boolean update(Vec3 cam, double wind, long gameTime, int rc, int inner, float fadeRatio, double coverage) {
+        boolean update(Vec3 cam, double wx, double wz, long gameTime, int rc, int inner, float fadeRatio,
+                       double coverage) {
             int camCellX = Mth.floor(cam.x / cell);
             int camCellZ = Mth.floor(cam.z / cell);
             int ax = Math.floorDiv(camCellX, snap) * snap;
             int az = Math.floorDiv(camCellZ, snap) * snap;
-            int wc = Mth.floor(wind / cell);
+            int wxc = Mth.floor(wx / cell);
+            int wzc = Mth.floor(wz / cell);
             long morph = gameTime / morphTicks;
 
-            if (ax == bAx && az == bAz && wc == bWind && rc == bRc && inner == bInner
+            if (ax == bAx && az == bAz && wxc == bWxc && wzc == bWzc && rc == bRc && inner == bInner
                     && coverage == bCov && morph == bMorph) {
                 return false;
             }
-            rebuild(ax, az, wc, rc, inner, fadeRatio, (float) coverage, gameTime);
+            rebuild(ax, az, wxc, wzc, rc, inner, fadeRatio, (float) coverage, gameTime);
             bAx = ax;
             bAz = az;
-            bWind = wc;
+            bWxc = wxc;
+            bWzc = wzc;
             bRc = rc;
             bInner = inner;
             bCov = coverage;
@@ -165,144 +187,116 @@ public final class CloudRenderer {
             return true;
         }
 
-        void draw(Matrix4f modelViewBase, Matrix4f projection, Vec3 cam, double wind, int height) {
+        void draw(Matrix4f modelViewBase, Matrix4f projection, Vec3 cam, double wx, double wz, int height) {
             if (!has || buffer == null) return;
             Matrix4f mv = new Matrix4f(modelViewBase);
             mv.translate(
-                    (float) ((double) bAx * cell + (wind - (double) bWind * cell) - cam.x),
+                    (float) ((double) bAx * cell + (wx - (double) bWxc * cell) - cam.x),
                     (float) (height - cam.y),
-                    (float) ((double) bAz * cell - cam.z));
+                    (float) ((double) bAz * cell + (wz - (double) bWzc * cell) - cam.z));
             buffer.bind();
             buffer.drawWithShader(mv, projection, RenderSystem.getShader());
             VertexBuffer.unbind();
         }
 
-        void rebuild(int ax, int az, int windCells, int rc, int inner, float fadeRatio, float coverage, long gameTime) {
+        void rebuild(int ax, int az, int wxc, int wzc, int rc, int inner, float fadeRatio, float coverage,
+                     long gameTime) {
             int size = 2 * rc + 3;
+            int total = size * size;
             float base = 1.0f - coverage;
             float time = (float) gameTime;
-            int octaves = cell >= 8 ? 2 : 3;
-            float varFreq = 0.5f / cell;
+            float pf = 0.2f / cell;     // частота "пухнастості": хвиля ~20 блоків для детального шару
 
-            float[] hgt = new float[size * size];
-            float[] var = new float[size * size];
-            float[] mood = new float[size * size];
-            float[] storm = new float[size * size];
-            float[] bsh = new float[size * size];
+            float[] hgt = new float[total];   // висота верху у вузлах
+            float[] alp = new float[total];   // прозорість у вузлах
+            float[] dark = new float[total];  // затемнення верху (настрій і шторм)
+            float[] bot = new float[total];   // затінення низу
+            float[] top = new float[total];   // готовий колір верху
 
+            // --- вузли: висоти, прозорість, затемнення ---
             for (int i = 0; i < size; i++) {
-                float x = (float) (ax - rc - 1 + i - windCells) * cell + cell * 0.5f;
+                float x = (float) (ax - rc - 1 + i - wxc) * cell;
+                float dx = i - 1 - rc;
                 for (int j = 0; j < size; j++) {
-                    float z = (float) (az - rc - 1 + j) * cell + cell * 0.5f;
+                    float z = (float) (az - rc - 1 + j - wzc) * cell;
                     int idx = i * size + j;
 
                     float s = Storms.intensity(x, z, time);
-                    float d = density(x, z, time, octaves, s);
-                    float t = Mth.clamp((d - base) / 0.28f, 0.0f, 1.0f);
+                    float d = density(x, z, time, cell, s);
+                    float t = Mth.clamp((d - base) / 0.25f, 0.0f, 1.0f);
 
                     float hf = 0.0f;
+                    float dk = 1.0f;
+                    float bs = 0.93f;
                     if (t > 0.0f) {
-                        float dome = Storms.smooth01(t);
-                        hf = MAX_H * (1.0f + 0.55f * Math.min(1.2f, s)) * (float) Math.pow(dome, 0.65);
-                        if (hf < 0.25f) {
-                            hf = 0.0f;
-                        } else if (quant > 0.0f) {
-                            hf = Math.max(quant, Math.round(hf / quant) * quant);
-                        }
+                        float puff = noise3(x * pf, z * pf, time * 0.0022f, 5);
+                        // м'які краї, пагорби зверху; у шторму хмари вищі й темніші
+                        hf = MAX_H * (1.0f + 0.6f * s) * Storms.smooth01(t) * (0.7f + 0.6f * puff);
+
+                        float m = noise3(x * 0.007f, z * 0.007f, time * 0.0005f, 13);
+                        float mood = Mth.clamp((m - 0.5f) * 1.8f + 0.5f, 0.0f, 1.0f);
+                        float thick = Mth.clamp(hf / MAX_H, 0.0f, 1.0f);
+                        dk = (1.0f - 0.12f * mood) * (1.0f - 0.20f * s);
+                        bs = (0.93f - 0.32f * thick) * (1.0f - 0.30f * mood) * (1.0f - 0.35f * s);
                     }
                     hgt[idx] = hf;
-                    storm[idx] = s;
+                    dark[idx] = dk;
+                    bot[idx] = bs;
 
-                    var[idx] = noise3(x * varFreq, z * varFreq, time * 0.0009f, 7);
-                    float m = noise3(x * 0.006f, z * 0.006f, time * 0.0004f, 13);
-                    mood[idx] = Mth.clamp((m - 0.5f) * 1.6f + 0.5f, 0.0f, 1.0f);
-                    float thick = Mth.clamp(hf / MAX_H, 0.0f, 1.0f);
-                    bsh[idx] = (0.94f - 0.30f * thick) * (1.0f - 0.28f * mood[idx]) * (1.0f - 0.32f * Math.min(1.0f, s));
-                }
-            }
-
-            float[] smoothHgt = new float[size * size];
-            for (int i = 1; i < size - 1; i++) {
-                for (int j = 1; j < size - 1; j++) {
-                    int idx = i * size + j;
-                    float c = hgt[idx];
-                    float avg = (
-                            c * 4.0f
-                                    + hgt[(i - 1) * size + j] * 2.0f
-                                    + hgt[(i + 1) * size + j] * 2.0f
-                                    + hgt[i * size + (j - 1)] * 2.0f
-                                    + hgt[i * size + (j + 1)] * 2.0f
-                                    + hgt[(i - 1) * size + (j - 1)]
-                                    + hgt[(i + 1) * size + (j - 1)]
-                                    + hgt[(i - 1) * size + (j + 1)]
-                                    + hgt[(i + 1) * size + (j + 1)]
-                    ) / 16.0f;
-                    smoothHgt[idx] = avg < 0.25f ? 0.0f : avg;
-                }
-            }
-
-            BufferBuilder bb = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
-
-            for (int i = 1; i < size - 1; i++) {
-                float x0 = (i - 1 - rc) * (float) cell;
-                float x1 = x0 + cell;
-                for (int j = 1; j < size - 1; j++) {
-                    int idx = i * size + j;
-                    float h = smoothHgt[idx];
-                    if (h <= 0.0f) continue;
-
-                    float dx = i - 1 - rc;
                     float dz = j - 1 - rc;
                     float dist = Mth.sqrt(dx * dx + dz * dz);
-                    if (dist < inner) continue;
                     float fade = 1.0f;
                     if (fadeRatio > 0.0f) {
                         fade = Mth.clamp((1.0f - dist / rc) / fadeRatio, 0.0f, 1.0f);
-                        if (fade <= 0.02f) continue;
                     }
+                    if (inner > 0) {
+                        fade *= Mth.clamp((dist - inner) / 3.0f, 0.0f, 1.0f);
+                    }
+                    alp[idx] = Storms.smooth01(hf / FADE_H) * fade;
+                }
+            }
+
+            // --- освітлення верху за нахилом поверхні ---
+            for (int i = 1; i < size - 1; i++) {
+                for (int j = 1; j < size - 1; j++) {
+                    int idx = i * size + j;
+                    float gx = (hgt[idx + size] - hgt[idx - size]) / (2.0f * cell);
+                    float gz = (hgt[idx + 1] - hgt[idx - 1]) / (2.0f * cell);
+                    float inv = 1.0f / Mth.sqrt(gx * gx + 1.0f + gz * gz);
+                    float lit = Mth.clamp((LY - gx * LX - gz * LZ) * inv, 0.0f, 1.0f);
+                    top[idx] = (0.76f + 0.24f * lit) * dark[idx];
+                }
+            }
+
+            // --- меш ---
+            BufferBuilder bb = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+
+            for (int i = 1; i < size - 2; i++) {
+                float x0 = (i - 1 - rc) * (float) cell;
+                float x1 = x0 + cell;
+                for (int j = 1; j < size - 2; j++) {
+                    int a = i * size + j;   // (i, j)
+                    int b = a + 1;          // (i, j + 1)
+                    int d = a + size;       // (i + 1, j)
+                    int c = d + 1;          // (i + 1, j + 1)
+
+                    float maxAlpha = Math.max(Math.max(alp[a], alp[b]), Math.max(alp[c], alp[d]));
+                    if (maxAlpha <= 0.02f) continue;
 
                     float z0 = (j - 1 - rc) * (float) cell;
                     float z1 = z0 + cell;
-                    float bs = bsh[idx];
-                    float dark = (1.0f - 0.10f * mood[idx]) * (1.0f - 0.18f * Math.min(1.0f, storm[idx]));
-                    float topEnd = 0.98f * dark;
 
-                    quadY(bb, x0, x1, h, z0, z1, color((0.96f + 0.04f * var[idx]) * dark, fade));
+                    // верх
+                    bb.addVertex(x0, hgt[a], z0).setColor(color(top[a], alp[a]));
+                    bb.addVertex(x0, hgt[b], z1).setColor(color(top[b], alp[b]));
+                    bb.addVertex(x1, hgt[c], z1).setColor(color(top[c], alp[c]));
+                    bb.addVertex(x1, hgt[d], z0).setColor(color(top[d], alp[d]));
 
-                    int c00 = color(corner(bsh, size, i, j), fade);
-                    int c01 = color(corner(bsh, size, i, j + 1), fade);
-                    int c11 = color(corner(bsh, size, i + 1, j + 1), fade);
-                    int c10 = color(corner(bsh, size, i + 1, j), fade);
-                    bb.addVertex(x0, 0.0f, z0).setColor(c00);
-                    bb.addVertex(x0, 0.0f, z1).setColor(c01);
-                    bb.addVertex(x1, 0.0f, z1).setColor(c11);
-                    bb.addVertex(x1, 0.0f, z0).setColor(c10);
-
-                    float west = smoothHgt[(i - 1) * size + j];
-                    float east = smoothHgt[(i + 1) * size + j];
-                    float north = smoothHgt[i * size + (j - 1)];
-                    float south = smoothHgt[i * size + (j + 1)];
-
-                    if (west < h) {
-                        quadX(bb, x0, west, h, z0, z1,
-                                color(sideShade(west, bs, topEnd, 0.88f), fade),
-                                color(sideShade(h, bs, topEnd, 0.88f), fade));
-                    }
-                    if (east < h) {
-                        quadX(bb, x1, east, h, z0, z1,
-                                color(sideShade(east, bs, topEnd, 0.93f), fade),
-                                color(sideShade(h, bs, topEnd, 0.93f), fade));
-                    }
-                    if (north < h) {
-                        quadZ(bb, z0, north, h, x0, x1,
-                                color(sideShade(north, bs, topEnd, 0.90f), fade),
-                                color(sideShade(h, bs, topEnd, 0.90f), fade));
-                    }
-                    if (south < h) {
-                        quadZ(bb, z1, south, h, x0, x1,
-                                color(sideShade(south, bs, topEnd, 0.96f), fade),
-                                color(sideShade(h, bs, topEnd, 0.96f), fade));
-                    }
+                    // низ: дзеркальний, пологіший, темніший
+                    bb.addVertex(x0, -BELLY * hgt[a], z0).setColor(color(bot[a], alp[a]));
+                    bb.addVertex(x0, -BELLY * hgt[b], z1).setColor(color(bot[b], alp[b]));
+                    bb.addVertex(x1, -BELLY * hgt[c], z1).setColor(color(bot[c], alp[c]));
+                    bb.addVertex(x1, -BELLY * hgt[d], z0).setColor(color(bot[d], alp[d]));
                 }
             }
 
@@ -321,19 +315,9 @@ public final class CloudRenderer {
         }
     }
 
-    private static float corner(float[] bsh, int size, int a, int b) {
-        float sum = bsh[(a - 1) * size + (b - 1)]
-                + bsh[a * size + (b - 1)]
-                + bsh[(a - 1) * size + b]
-                + bsh[a * size + b];
-        return sum * 0.25f;
-    }
+    // ---------------------------------------------------------- колір
 
-    private static float sideShade(float y, float bottom, float top, float dir) {
-        float k = Mth.clamp(y / (MAX_H * 1.1f), 0.0f, 1.0f);
-        return (bottom + (top - bottom) * k) * dir;
-    }
-
+    /** ARGB, з легким синюватим відтінком у тінях. */
     private static int color(float shade, float alpha) {
         int a = Mth.clamp((int) (alpha * 255.0f), 0, 255);
         int rg = Mth.clamp((int) (shade * 255.0f), 0, 255);
@@ -341,26 +325,7 @@ public final class CloudRenderer {
         return (a << 24) | (rg << 16) | (rg << 8) | bl;
     }
 
-    private static void quadY(BufferBuilder bb, float x0, float x1, float y, float z0, float z1, int c) {
-        bb.addVertex(x0, y, z0).setColor(c);
-        bb.addVertex(x0, y, z1).setColor(c);
-        bb.addVertex(x1, y, z1).setColor(c);
-        bb.addVertex(x1, y, z0).setColor(c);
-    }
-
-    private static void quadX(BufferBuilder bb, float x, float yLow, float yHigh, float z0, float z1, int cLow, int cHigh) {
-        bb.addVertex(x, yLow, z0).setColor(cLow);
-        bb.addVertex(x, yLow, z1).setColor(cLow);
-        bb.addVertex(x, yHigh, z1).setColor(cHigh);
-        bb.addVertex(x, yHigh, z0).setColor(cHigh);
-    }
-
-    private static void quadZ(BufferBuilder bb, float z, float yLow, float yHigh, float x0, float x1, int cLow, int cHigh) {
-        bb.addVertex(x0, yLow, z).setColor(cLow);
-        bb.addVertex(x1, yLow, z).setColor(cLow);
-        bb.addVertex(x1, yHigh, z).setColor(cHigh);
-        bb.addVertex(x0, yHigh, z).setColor(cHigh);
-    }
+    // --------------------------------------------------------------- шум
 
     private static float hash3(int x, int z, int t, int seed) {
         int h = x * 374761393 + z * 668265263 + t * 362437 + seed * 1274126177;
@@ -369,6 +334,7 @@ public final class CloudRenderer {
         return (h & 0xFFFFFF) / (float) 0xFFFFFF;
     }
 
+    /** Тривимірний шум: третя вісь це час, завдяки їй форма хмар повільно змінюється. */
     static float noise3(float x, float z, float t, int seed) {
         int xi = Mth.floor(x);
         int zi = Mth.floor(z);
@@ -387,17 +353,32 @@ public final class CloudRenderer {
         return Mth.lerp(w, Mth.lerp(v, a0, b0), Mth.lerp(v, a1, b1));
     }
 
-    static float density(float x, float z, float time, int octaves, float storm) {
-        float raw = noise3(x * 0.0105f, z * 0.0105f, time * 0.0007f, 1) * 0.55f
-                + noise3(x * 0.024f, z * 0.024f, time * 0.0012f, 2) * 0.28f;
-        if (octaves > 2) {
-            raw += noise3(x * 0.055f, z * 0.055f, time * 0.0020f, 3) * 0.17f;
-        } else {
-            raw = raw / 0.83f;
-        }
-        float d = Mth.clamp((raw - 0.5f) * 1.45f + 0.5f, 0.0f, 1.0f);
+    /**
+     * Щільність 0..1 у просторі хмар. Беруться лише ті октави шуму, хвиля яких принаймні
+     * втричі довша за крок сітки (інакше шум "рветься" і хмари виходять квадратними).
+     * Плюс повільні регіональні хвилі (хмари то густішають, то розсіюються) і вплив шторму.
+     */
+    static float density(float x, float z, float time, int cell, float storm) {
+        // хмари навколо штормів, що формуються, стягуються до їхніх центрів
+        Storms.warp(x, z, time);
+        float wx = Storms.warpX;
+        float wz = Storms.warpZ;
 
-        float life = noise3(x * 0.0038f, z * 0.0038f, time * 0.00035f, 11);
-        return Mth.clamp(d + (life - 0.5f) * 0.45f + storm * 0.55f, 0.0f, 1.0f);
+        float minWave = 3.0f * cell;
+        float sum = noise3(wx * 0.01175f, wz * 0.01175f, time * 0.0008f, 1) * 0.50f;
+        float weight = 0.50f;
+        if (minWave <= 33.0f) {
+            sum += noise3(wx * 0.03f, wz * 0.03f, time * 0.0014f, 2) * 0.26f;
+            weight += 0.26f;
+        }
+        if (minWave <= 14.0f) {
+            sum += noise3(wx * 0.07f, wz * 0.07f, time * 0.0025f, 3) * 0.16f;
+            weight += 0.16f;
+        }
+        float raw = sum / weight;
+        float d = Mth.clamp((raw - 0.5f) * 1.6f + 0.5f, 0.0f, 1.0f);
+
+        float life = noise3(wx * 0.004f, wz * 0.004f, time * 0.0004f, 11);
+        return Mth.clamp(d + (life - 0.5f) * 0.5f + storm * 0.55f, 0.0f, 1.0f);
     }
 }

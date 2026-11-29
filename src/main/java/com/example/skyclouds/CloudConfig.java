@@ -26,16 +26,24 @@ public final class CloudConfig {
             .defineInRange("coverage", 0.5, 0.1, 0.9);
 
     public static final ModConfigSpec.DoubleValue WIND_SPEED = B
-            .comment("Wind speed, blocks per tick")
+            .comment("Base wind speed in blocks per tick. The real wind changes over time between 0.3x and 3x of this value")
             .defineInRange("windSpeed", 0.05, 0.0, 2.0);
 
     public static final ModConfigSpec.BooleanValue NATURAL_STORMS = B
             .comment("Storms form on their own from clouds. Summoned storms (/vortex summon) work either way")
             .define("naturalStorms", true);
 
+    public static final ModConfigSpec.DoubleValue STORM_FREQUENCY = B
+            .comment("How often natural storms appear (0 = never, 1 = very often)")
+            .defineInRange("stormFrequency", 0.7, 0.0, 1.0);
+
     public static final ModConfigSpec.BooleanValue RAIN = B
             .comment("Draw rain (and play rain sound) under storm clouds")
             .define("rain", true);
+
+    public static final ModConfigSpec.BooleanValue WIND_PARTICLES = B
+            .comment("Wind pushes particles (torch flames, smoke, sparks)")
+            .define("windParticles", true);
 
     public static final ModConfigSpec SPEC = B.build();
 
