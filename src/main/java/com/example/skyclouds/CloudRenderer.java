@@ -72,16 +72,31 @@ public final class CloudRenderer {
         double coverage = CloudConfig.COVERAGE.get();
         boolean farOn = farBlocks > nearBlocks;
 
+        int height = CloudConfig.HEIGHT.get();
+        float time = (float) gameTime + partial;
+
         boolean rebuilt = NEAR.update(cam, wx, wz, gameTime, nearBlocks / 4, 0, farOn ? 0.30f : 0.12f, coverage);
+        boolean farRebuilt = false;
         if (farOn) {
-            // не перебудовуємо обидва шари в одному кадрі, щоб не було підвисань
+            // не перебудовуємо кілька шарів в одному кадрі, щоб не було підвисань
             if (!rebuilt) {
-                FAR.update(cam, wx, wz, gameTime, farBlocks / 16, Math.max(0, nearBlocks - 80) / 16, 0.25f, coverage);
+                farRebuilt = FAR.update(cam, wx, wz, gameTime, farBlocks / 16, Math.max(0, nearBlocks - 80) / 16,
+                        0.25f, coverage);
             }
         } else {
             FAR.clear();
         }
-        if (!NEAR.has && !FAR.has) return;
+        int horizonBlocks = CloudConfig.HORIZON_DISTANCE.get();
+        int horizonInner = farOn ? Math.round(farBlocks * 0.75f) : Math.round(nearBlocks * 0.8f);
+        if (!rebuilt && !farRebuilt) {
+            HorizonRenderer.update(cam, wx, wz, gameTime, horizonBlocks, horizonInner, coverage, height);
+        } else if (horizonBlocks <= 0) {
+            HorizonRenderer.clear();
+        }
+
+        Lightning.update(time, height, CloudConfig.LIGHTNING.get());
+
+        if (!NEAR.has && !FAR.has && !HorizonRenderer.has() && Storms.activeSize() == 0) return;
 
         float tod = level.getTimeOfDay(partial);
         float day = Mth.clamp(Mth.cos(tod * Mth.TWO_PI) * 2.0f + 0.5f, 0.0f, 1.0f);
@@ -91,23 +106,45 @@ public final class CloudRenderer {
         float r = shade;
         float g = shade;
         float b = Math.min(1.0f, shade + (1.0f - day) * 0.08f);
+        // спалах блискавки підсвічує хмари поруч
+        float lit = 1.0f + 0.6f * Lightning.glow(cam, partial);
+        float r2 = Math.min(1.6f, r * lit);
+        float g2 = Math.min(1.6f, g * lit);
+        float b2 = Math.min(1.6f, b * lit);
 
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
         RenderSystem.enableDepthTest();
-        RenderSystem.depthMask(true);
         RenderSystem.disableCull();
         RenderSystem.setShader(GameRenderer::getPositionColorShader);
-        RenderSystem.setShaderColor(r, g, b, 1.0f);
 
-        int height = CloudConfig.HEIGHT.get();
         Matrix4f modelView = event.getModelViewMatrix();
         Matrix4f projection = event.getProjectionMatrix();
+
+        // найдальші хмари: без запису глибини, щоб не перекривали ближчі шари
+        RenderSystem.depthMask(false);
+        RenderSystem.setShaderColor(r2, g2, b2, 1.0f);
+        HorizonRenderer.draw(cam, wx, wz, height, modelView, projection);
+        RenderSystem.depthMask(true);
+
+        // об'ємні суперкомірки
+        SupercellRenderer.render(cam, partial, time, height, r, g, b, modelView, projection);
+
+        RenderSystem.setShaderColor(r2, g2, b2, 1.0f);
         FAR.draw(modelView, projection, cam, wx, wz, height);
         NEAR.draw(modelView, projection, cam, wx, wz, height);
 
+        if (CloudConfig.RAIN_SHAFTS.get()) {
+            RenderSystem.setShaderColor(r2, g2, b2, 1.0f);
+            RainShafts.render(cam, partial, time, height, level.getSeaLevel() - 20, modelView, projection);
+        }
+        if (CloudConfig.LIGHTNING.get()) {
+            Lightning.render(cam, partial, height, modelView, projection);
+        }
+
         if (CloudConfig.RAIN.get() && cam.y < height) {
-            RainRenderer.render(level, cam, wx, wz, (float) gameTime + partial, coverage,
+            RenderSystem.setShaderColor(r2, g2, b2, 1.0f);
+            RainRenderer.render(level, cam, wx, wz, time, coverage,
                     height, modelView, projection, gameTime);
         }
 
@@ -121,6 +158,10 @@ public final class CloudRenderer {
     public static void onLogout(ClientPlayerNetworkEvent.LoggingOut event) {
         NEAR.clear();
         FAR.clear();
+        HorizonRenderer.clear();
+        SupercellRenderer.clear();
+        RainShafts.clear();
+        Lightning.clear();
         RainRenderer.clear();
         Storms.clear();
     }
@@ -318,7 +359,7 @@ public final class CloudRenderer {
     // ---------------------------------------------------------- колір
 
     /** ARGB, з легким синюватим відтінком у тінях. */
-    private static int color(float shade, float alpha) {
+    static int color(float shade, float alpha) {
         int a = Mth.clamp((int) (alpha * 255.0f), 0, 255);
         int rg = Mth.clamp((int) (shade * 255.0f), 0, 255);
         int bl = Mth.clamp((int) ((shade + (1.0f - shade) * 0.18f) * 255.0f), 0, 255);

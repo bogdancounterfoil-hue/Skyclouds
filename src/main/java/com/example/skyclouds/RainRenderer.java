@@ -135,7 +135,7 @@ final class RainRenderer {
     static float rainAt(float wx, float wz, double windX, double windZ, float time, float base) {
         float xs = (float) (wx - windX);
         float zs = (float) (wz - windZ);
-        float s = Storms.intensity(xs, zs, time);
+        float s = Storms.rainIntensity(xs, zs, time);
         if (s <= 0.02f) return 0.0f;
         float d = CloudRenderer.density(xs, zs, time, 4, s);
         float t = Mth.clamp((d - base) / 0.25f, 0.0f, 1.0f);

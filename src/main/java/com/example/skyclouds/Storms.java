@@ -20,9 +20,9 @@ import java.util.List;
  */
 public final class Storms {
     public enum Size {
-        SMALL("малий", "~1.5 хв", 110.0f, 600.0f, 600.0f, 600.0f),
-        MEDIUM("середній", "~4.5 хв", 220.0f, 1200.0f, 3000.0f, 1200.0f),
-        LARGE("великий", "~11 хв", 450.0f, 2400.0f, 8000.0f, 2400.0f);
+        SMALL("малий", "~1.5 хв", 110.0f, 600.0f, 600.0f, 600.0f, 0.015f),
+        MEDIUM("середній", "~4.5 хв", 220.0f, 1200.0f, 3000.0f, 1200.0f, 0.03f),
+        LARGE("великий", "~11 хв", 450.0f, 2400.0f, 8000.0f, 2400.0f, 0.06f);
 
         public final String label;
         public final String duration;
@@ -30,14 +30,16 @@ public final class Storms {
         final float form;
         final float hold;
         final float die;
+        final float rate;
 
-        Size(String label, String duration, float radius, float form, float hold, float die) {
+        Size(String label, String duration, float radius, float form, float hold, float die, float rate) {
             this.label = label;
             this.duration = duration;
             this.radius = radius;
             this.form = form;
             this.hold = hold;
             this.die = die;
+            this.rate = rate;
         }
     }
 
@@ -48,7 +50,9 @@ public final class Storms {
     private static final float CALM_TICKS = 6000.0f; // скільки природних штормів немає після kill
     private static final float RECOVER_TICKS = 1200.0f;
 
-    private static final class Cell {
+    /** Один осередок негоди. Доступний рендерерам у цьому пакеті. */
+    static final class Cell {
+        final int id;
         final float cx;
         final float cz;
         final float start;
@@ -59,10 +63,16 @@ public final class Storms {
         final float ph1;
         final float ph2;
         final boolean natural;
+        final boolean sup;      // суперкомірка: об'ємна хмара з баштою й ковадлом
+        final float rate;       // ймовірність блискавки за 12 тіків на піку
         float killAt = -1.0f;
+        float flash;            // поточна яскравість блискавки 0..1 (рахує Lightning)
 
-        Cell(float cx, float cz, float start, float radius, float form, float hold, float die,
-             float ph1, float ph2, boolean natural) {
+        Cell(int id, float cx, float cz, float start, float radius, float form, float hold, float die,
+             float ph1, float ph2, boolean natural, boolean sup, float rate) {
+            this.id = id;
+            this.sup = sup;
+            this.rate = rate;
             this.cx = cx;
             this.cz = cz;
             this.start = start;
@@ -100,14 +110,48 @@ public final class Storms {
             return grow * life;
         }
 
+        float grow(float time) {
+            return smooth01((time - start) / form);
+        }
+
+        /** Поточний радіус: у процесі формування шторм росте в ширину. */
+        float curRadius(float time) {
+            return radius * (0.35f + 0.65f * grow(time));
+        }
+
+        /** Центр зони дощу. У суперкомірки він зміщений убік від центру. */
+        float coreX(float time) {
+            return sup ? cx + (float) Math.cos(ph1) * 0.38f * curRadius(time) : cx;
+        }
+
+        float coreZ(float time) {
+            return sup ? cz + (float) Math.sin(ph1) * 0.38f * curRadius(time) : cz;
+        }
+
+        float coreRadius(float time) {
+            return curRadius(time) * (sup ? 0.30f : 0.35f);
+        }
+
+        /** Сила дощу цієї клітини: у суперкомірки тільки в зоні опадів, у решти як інтенсивність. */
+        float rainAt(float xs, float zs, float time) {
+            if (!sup) return at(xs, zs, time);
+            float amp = amp(time);
+            if (amp <= 0.001f) return 0.0f;
+            float dx = xs - coreX(time);
+            float dz = zs - coreZ(time);
+            float rr = coreRadius(time);
+            float d2 = dx * dx + dz * dz;
+            if (d2 >= rr * rr * 2.25f) return 0.0f;
+            float wob = 1.0f + 0.15f * (float) Math.sin(3.0f * (float) Math.atan2(dz, dx) + ph2);
+            return (1.0f - smooth01(Mth.sqrt(d2) / (rr * wob))) * amp;
+        }
+
         /** Інтенсивність цієї клітини 0..1 у точці простору хмар. */
         float at(float xs, float zs, float time) {
             float amp = amp(time);
             if (amp <= 0.001f) return 0.0f;
 
-            // у процесі формування шторм і росте в ширину, і густішає
-            float grow = smooth01((time - start) / form);
-            float r = radius * (0.35f + 0.65f * grow);
+            float r = curRadius(time);
             float dx = xs - cx;
             float dz = zs - cz;
             float d2 = dx * dx + dz * dz;
@@ -127,6 +171,7 @@ public final class Storms {
     private static final List<Cell> SUMMONED = new ArrayList<>();
     private static final List<Cell> ACTIVE = new ArrayList<>();
 
+    private static int nextId = 1;
     private static float killTime = -1.0f;
     private static boolean natural = true;
     private static boolean dirty = true;
@@ -151,8 +196,20 @@ public final class Storms {
         }
         float ph1 = (float) (Math.random() * 6.2832);
         float ph2 = (float) (Math.random() * 6.2832);
-        SUMMONED.add(new Cell((float) (worldX - windX), (float) (worldZ - windZ), (float) gameTime,
-                size.radius, size.form, size.hold, size.die, ph1, ph2, false));
+        SUMMONED.add(new Cell(nextId++, (float) (worldX - windX), (float) (worldZ - windZ), (float) gameTime,
+                size.radius, size.form, size.hold, size.die, ph1, ph2, false, false, size.rate));
+        dirty = true;
+    }
+
+    /** Призвати суперкомірку: велика об'ємна грозова хмара, що живе близько 15 хвилин. */
+    public static void summonSupercell(double worldX, double worldZ, double windX, double windZ, long gameTime) {
+        if (SUMMONED.size() >= 8) {
+            SUMMONED.remove(0);
+        }
+        float ph1 = (float) (Math.random() * 6.2832);
+        float ph2 = (float) (Math.random() * 6.2832);
+        SUMMONED.add(new Cell(nextId++, (float) (worldX - windX), (float) (worldZ - windZ), (float) gameTime,
+                440.0f, 3000.0f, 14000.0f, 3000.0f, ph1, ph2, false, true, 0.12f));
         dirty = true;
     }
 
@@ -231,8 +288,9 @@ public final class Storms {
                     float cx = (ix + rnd(ix, iz, s, 5)) * CELL;
                     float cz = (iz + rnd(ix, iz, s, 6)) * CELL;
                     float radius = size.radius * (0.8f + 0.4f * rnd(ix, iz, s, 7));
-                    ACTIVE.add(new Cell(cx, cz, start, radius, size.form * v, size.hold * v, size.die * v,
-                            rnd(ix, iz, s, 8) * 6.2832f, rnd(ix, iz, s, 9) * 6.2832f, true));
+                    int id = -1 - (int) (rnd(ix, iz, s, 10) * 8000000.0f);
+                    ACTIVE.add(new Cell(id, cx, cz, start, radius, size.form * v, size.hold * v, size.die * v,
+                            rnd(ix, iz, s, 8) * 6.2832f, rnd(ix, iz, s, 9) * 6.2832f, true, false, size.rate));
                 }
             }
         }
@@ -246,6 +304,24 @@ public final class Storms {
             if (v > best) best = v;
         }
         return best;
+    }
+
+    /** Сила дощу 0..1 у точці простору хмар (у суперкомірки лише в зоні опадів). */
+    public static float rainIntensity(float xs, float zs, float time) {
+        float best = 0.0f;
+        for (int i = 0; i < ACTIVE.size(); i++) {
+            float v = ACTIVE.get(i).rainAt(xs, zs, time);
+            if (v > best) best = v;
+        }
+        return best;
+    }
+
+    static int activeSize() {
+        return ACTIVE.size();
+    }
+
+    static Cell active(int i) {
+        return ACTIVE.get(i);
     }
 
     // результат останнього виклику warp

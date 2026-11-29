@@ -41,6 +41,18 @@ public final class CloudConfig {
             .comment("Draw rain (and play rain sound) under storm clouds")
             .define("rain", true);
 
+    public static final ModConfigSpec.IntValue HORIZON_DISTANCE = B
+            .comment("How far (blocks) the cheap horizon cloud layer reaches; 0 = off")
+            .defineInRange("horizonDistance", 3000, 0, 8000);
+
+    public static final ModConfigSpec.BooleanValue RAIN_SHAFTS = B
+            .comment("Draw light-grey rain columns under storms, visible from far away")
+            .define("rainShafts", true);
+
+    public static final ModConfigSpec.BooleanValue LIGHTNING = B
+            .comment("Draw branching lightning on and under storm clouds")
+            .define("lightning", true);
+
     public static final ModConfigSpec.BooleanValue WIND_PARTICLES = B
             .comment("Wind pushes particles (torch flames, smoke, sparks)")
             .define("windParticles", true);
