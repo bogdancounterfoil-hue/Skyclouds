@@ -1,0 +1,253 @@
+package com.example.skyclouds;
+
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.BufferBuilder;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.vertex.MeshData;
+import com.mojang.blaze3d.vertex.Tesselator;
+import com.mojang.blaze3d.vertex.VertexBuffer;
+import com.mojang.blaze3d.vertex.VertexFormat;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.core.BlockPos;
+import net.minecraft.tags.BlockTags;
+import net.minecraft.util.Mth;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.phys.Vec3;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+import org.joml.Matrix4f;
+
+/**
+ * Руйнування від сильного шквалу (стадія 3): вітер зриває листя з дерев біля гравця.
+ * Зірваний блок листя зникає на клієнті й летить за вітром зеленим кубиком, що крутиться.
+ * Сильніше на фронті шквалу, ззаду слабше.
+ *
+ * Це клієнтський ефект: блоки видаляються лише в локальній копії світу гравця.
+ * Сервер про це не знає, тому після перезавантаження чанка листя з'являється знову.
+ */
+@EventBusSubscriber(modid = SkyCloudsMod.MOD_ID, value = Dist.CLIENT)
+public final class SquallDamage {
+    private static final int MAX = 180;          // скільки кубиків летить одночасно
+    private static final int SAMPLES = 36;       // скільки точок перевіряємо за тік
+    private static final int RANGE = 72;         // радіус навколо гравця, блоків
+    private static final int MAX_REMOVE = 5;     // скільки блоків зриваємо за тік
+
+    private static final float[] X = new float[MAX];
+    private static final float[] Y = new float[MAX];
+    private static final float[] Z = new float[MAX];
+    private static final float[] PX = new float[MAX];
+    private static final float[] PY = new float[MAX];
+    private static final float[] PZ = new float[MAX];
+    private static final float[] VX = new float[MAX];
+    private static final float[] VY = new float[MAX];
+    private static final float[] VZ = new float[MAX];
+    private static final float[] YAW = new float[MAX];
+    private static final float[] PITCH = new float[MAX];
+    private static final float[] SPIN = new float[MAX];
+    private static final float[] SIZE = new float[MAX];
+    private static final int[] AGE = new int[MAX];
+    private static final int[] LIFE = new int[MAX];
+    private static final int[] COLOR = new int[MAX];
+    private static int count;
+    private static VertexBuffer buffer;
+
+    // грані куба: індекси вершин і яскравість граней
+    private static final int[][] FACES = {{0, 1, 3, 2}, {4, 6, 7, 5}, {0, 4, 5, 1}, {2, 3, 7, 6}, {0, 2, 6, 4}, {1, 5, 7, 3}};
+    private static final float[] LIGHT = {0.75f, 0.85f, 0.6f, 1.0f, 0.8f, 0.7f};
+    private static final float[] CX = new float[8];
+    private static final float[] CY = new float[8];
+    private static final float[] CZ = new float[8];
+
+    private SquallDamage() {}
+
+    static void clear() {
+        count = 0;
+        if (buffer != null) {
+            buffer.close();
+            buffer = null;
+        }
+    }
+
+    @SubscribeEvent
+    public static void onClientTick(ClientTickEvent.Post event) {
+        Minecraft mc = Minecraft.getInstance();
+        ClientLevel level = mc.level;
+        if (level == null || mc.player == null || mc.isPaused()) return;
+
+        // рух кубиків, що вже летять
+        double wlx = Wind.localX();
+        double wlz = Wind.localZ();
+        for (int i = count - 1; i >= 0; i--) {
+            PX[i] = X[i];
+            PY[i] = Y[i];
+            PZ[i] = Z[i];
+            AGE[i]++;
+            VX[i] += (float) ((wlx * 1.3 - VX[i]) * 0.06);
+            VZ[i] += (float) ((wlz * 1.3 - VZ[i]) * 0.06);
+            VY[i] = VY[i] * 0.97f - 0.010f;
+            X[i] += VX[i];
+            Y[i] += VY[i];
+            Z[i] += VZ[i];
+            YAW[i] += SPIN[i];
+            PITCH[i] += SPIN[i] * 0.7f;
+            if (AGE[i] >= LIFE[i]) remove(i);
+        }
+
+        if (!CloudConfig.ENABLED.get() || !CloudConfig.SQUALL_DAMAGE.get()) return;
+
+        float time = (float) level.getGameTime();
+        double ox = Wind.x(0.0f);
+        double oz = Wind.z(0.0f);
+        double px = mc.player.getX();
+        double pz = mc.player.getZ();
+
+        // швидка перевірка: чи є руйнування взагалі десь поруч
+        float probe = Storms.squallDamage((float) (px - ox), (float) (pz - oz), time);
+        if (probe <= 0.0f) {
+            for (int k = 0; k < 4 && probe <= 0.0f; k++) {
+                float a = k * 1.5708f;
+                probe = Storms.squallDamage((float) (px + Math.cos(a) * RANGE - ox),
+                        (float) (pz + Math.sin(a) * RANGE - oz), time);
+            }
+            if (probe <= 0.0f) return;
+        }
+
+        int removed = 0;
+        for (int s = 0; s < SAMPLES && removed < MAX_REMOVE; s++) {
+            double ang = Math.random() * 6.2831853;
+            double rad = Math.sqrt(Math.random()) * RANGE;
+            double x = px + Math.cos(ang) * rad;
+            double z = pz + Math.sin(ang) * rad;
+            float dmg = Storms.squallDamage((float) (x - ox), (float) (z - oz), time);
+            if (dmg < 0.1f || Math.random() > dmg * 0.5f) continue;
+
+            int bx = Mth.floor(x);
+            int bz = Mth.floor(z);
+            BlockPos probePos = new BlockPos(bx, 64, bz);
+            if (!level.hasChunkAt(probePos)) continue;
+            int by = level.getHeight(Heightmap.Types.MOTION_BLOCKING, bx, bz) - 1;
+            if (by <= level.getMinBuildHeight()) continue;
+            BlockPos pos = new BlockPos(bx, by, bz);
+            BlockState state = level.getBlockState(pos);
+            if (!state.is(BlockTags.LEAVES)) continue;
+
+            // 18 = оновити клієнта без реакції сусідів: зміна лише локальна
+            level.setBlock(pos, Blocks.AIR.defaultBlockState(), 18);
+            spawn(bx + 0.5f, by + 0.5f, bz + 0.5f, dmg, wlx, wlz);
+            removed++;
+        }
+    }
+
+    private static void spawn(float x, float y, float z, float dmg, double wlx, double wlz) {
+        if (count >= MAX) remove(0);
+        int i = count++;
+        X[i] = PX[i] = x;
+        Y[i] = PY[i] = y;
+        Z[i] = PZ[i] = z;
+        VX[i] = (float) (wlx * (0.8 + dmg * 0.6)) + (float) (Math.random() - 0.5) * 0.08f;
+        VZ[i] = (float) (wlz * (0.8 + dmg * 0.6)) + (float) (Math.random() - 0.5) * 0.08f;
+        VY[i] = 0.05f + (float) Math.random() * 0.10f;
+        YAW[i] = (float) (Math.random() * 6.28);
+        PITCH[i] = (float) (Math.random() * 6.28);
+        SPIN[i] = (float) (Math.random() - 0.5) * 0.5f;
+        SIZE[i] = 0.30f + (float) Math.random() * 0.20f;
+        AGE[i] = 0;
+        LIFE[i] = 50 + (int) (Math.random() * 60);
+        int r = 44 + (int) (Math.random() * 40);
+        int g = 108 + (int) (Math.random() * 52);
+        int b = 28 + (int) (Math.random() * 28);
+        COLOR[i] = (r << 16) | (g << 8) | b;
+    }
+
+    private static void remove(int i) {
+        int last = count - 1;
+        if (i != last) {
+            X[i] = X[last];
+            Y[i] = Y[last];
+            Z[i] = Z[last];
+            PX[i] = PX[last];
+            PY[i] = PY[last];
+            PZ[i] = PZ[last];
+            VX[i] = VX[last];
+            VY[i] = VY[last];
+            VZ[i] = VZ[last];
+            YAW[i] = YAW[last];
+            PITCH[i] = PITCH[last];
+            SPIN[i] = SPIN[last];
+            SIZE[i] = SIZE[last];
+            AGE[i] = AGE[last];
+            LIFE[i] = LIFE[last];
+            COLOR[i] = COLOR[last];
+        }
+        count--;
+    }
+
+    /** Малює кубики, що летять. Позиції відносно камери, між тіками інтерполюються. */
+    static void render(Vec3 cam, float partial, Matrix4f mv, Matrix4f proj) {
+        if (count == 0) return;
+        BufferBuilder bb = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+        for (int i = 0; i < count; i++) {
+            float x = Mth.lerp(partial, PX[i], X[i]) - (float) cam.x;
+            float y = Mth.lerp(partial, PY[i], Y[i]) - (float) cam.y;
+            float z = Mth.lerp(partial, PZ[i], Z[i]) - (float) cam.z;
+            float fade = Mth.clamp((LIFE[i] - AGE[i]) / 12.0f, 0.0f, 1.0f);
+            float s = SIZE[i] * (0.4f + 0.6f * fade);
+            cube(bb, x, y, z, s, YAW[i] + SPIN[i] * partial, PITCH[i] + SPIN[i] * 0.7f * partial, COLOR[i]);
+        }
+        MeshData mesh = bb.build();
+        if (mesh == null) return;
+        if (buffer == null) {
+            buffer = new VertexBuffer(VertexBuffer.Usage.DYNAMIC);
+        }
+        RenderSystem.depthMask(true);
+        buffer.bind();
+        buffer.upload(mesh);
+        buffer.drawWithShader(mv, proj, RenderSystem.getShader());
+        VertexBuffer.unbind();
+    }
+
+    private static int shaded(int rgb, float k) {
+        int r = Mth.clamp((int) (((rgb >> 16) & 255) * k), 0, 255);
+        int g = Mth.clamp((int) (((rgb >> 8) & 255) * k), 0, 255);
+        int b = Mth.clamp((int) ((rgb & 255) * k), 0, 255);
+        return 0xFF000000 | (r << 16) | (g << 8) | b;
+    }
+
+    /** Куб з центром у (x, y, z), повернутий на yaw навколо Y і pitch навколо X. */
+    private static void cube(BufferBuilder bb, float x, float y, float z, float s, float yaw, float pitch, int rgb) {
+        float cy = (float) Math.cos(yaw);
+        float sy = (float) Math.sin(yaw);
+        float cp = (float) Math.cos(pitch);
+        float sp = (float) Math.sin(pitch);
+        float[] vx = CX;
+        float[] vy = CY;
+        float[] vz = CZ;
+        for (int i = 0; i < 8; i++) {
+            float lx = (i & 1) == 0 ? -s : s;
+            float ly = (i & 2) == 0 ? -s : s;
+            float lz = (i & 4) == 0 ? -s : s;
+            // pitch навколо X
+            float y1 = ly * cp - lz * sp;
+            float z1 = ly * sp + lz * cp;
+            // yaw навколо Y
+            float x2 = lx * cy + z1 * sy;
+            float z2 = -lx * sy + z1 * cy;
+            vx[i] = x + x2;
+            vy[i] = y + y1;
+            vz[i] = z + z2;
+        }
+        // грані: індекси вершин і яскравість
+        for (int f = 0; f < 6; f++) {
+            int c = shaded(rgb, LIGHT[f]);
+            for (int k = 0; k < 4; k++) {
+                int v = FACES[f][k];
+                bb.addVertex(vx[v], vy[v], vz[v]).setColor(c);
+            }
+        }
+    }
+}

@@ -22,6 +22,19 @@ final class Projection {
      * Стиснення навколо камери зберігає кути, тож на екрані об'єкт виглядає так само,
      * а не зникає за межею відсікання.
      */
+    /**
+     * Радіальне стиснення для довгих об'єктів (шквальна лінія): множник d'/d для точки на відстані d.
+     * Близькі точки лишаються на місці, далекі плавно стискаються до дальньої площини. Кути зберігаються,
+     * а неперервність і порядок за глибиною теж, тож лінія завдовжки в кілька кілометрів не обрізається.
+     */
+    static float remapScale(float far, float d) {
+        float d0 = far * 0.55f;
+        float dmax = far * 0.95f;
+        if (d <= d0 || d < 1.0e-3f) return 1.0f;
+        float x = (d - d0) / (dmax - d0);
+        return (d0 + (dmax - d0) * x / (1.0f + x)) / d;
+    }
+
     static float cellScale(float far, float centerDist, Storms.Cell c) {
         return scaleFor(far, centerDist + 1.5f * c.radius + 250.0f + (c.sup ? SupercellRenderer.TOWER : 0.0f));
     }

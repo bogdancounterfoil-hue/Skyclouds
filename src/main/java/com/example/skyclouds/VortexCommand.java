@@ -40,7 +40,14 @@ public final class VortexCommand {
                                                 .executes(ctx -> summonStorm(Storms.Size.LARGE))))
                                 .then(Commands.literal("supercell").executes(ctx -> summonSupercell()))
                                 .then(Commands.literal("cyclone").executes(ctx -> notReady("циклон")))
-                                .then(Commands.literal("squall").executes(ctx -> notReady("шквал")))
+                                .then(Commands.literal("squall")
+                                        .executes(ctx -> summonSquall(2))
+                                        .then(Commands.literal("1").executes(ctx -> summonSquall(1)))
+                                        .then(Commands.literal("2").executes(ctx -> summonSquall(2)))
+                                        .then(Commands.literal("3").executes(ctx -> summonSquall(3)))
+                                        .then(Commands.literal("line").executes(ctx -> summonSquall(1)))
+                                        .then(Commands.literal("normal").executes(ctx -> summonSquall(2)))
+                                        .then(Commands.literal("severe").executes(ctx -> summonSquall(3))))
                                 .then(Commands.literal("tornado").executes(ctx -> notReady("торнадо"))))
                         .then(Commands.literal("kill").executes(ctx -> kill()))
                         .then(Commands.literal("wind")
@@ -79,6 +86,44 @@ public final class VortexCommand {
         Storms.summonSupercell(sx, sz, Wind.x(0.0f), Wind.z(0.0f), gameTime);
         say("Суперкомірка починає формуватися попереду, десь за 650 блоків. Вона росте з наявних хмар близько 2-3 хвилин "
                 + "і живе приблизно 15 хвилин. Щоб вона швидше дійшла до вас, задайте вітер: /vortex wind 8");
+        return 1;
+    }
+
+    private static int summonSquall(int stage) {
+        Minecraft mc = Minecraft.getInstance();
+        LocalPlayer player = mc.player;
+        if (player == null || mc.level == null) return 0;
+        long gameTime = mc.level.getGameTime();
+
+        // лінія рухається за вітром і йде на гравця; якщо вітру майже немає, робимо його помірним
+        boolean raised = false;
+        if (Wind.speed() * 20.0 < 5.0) {
+            Wind.setOverride(8.0 / 20.0);
+            raised = true;
+        }
+        double vx = Wind.velX();
+        double vz = Wind.velZ();
+        double len = Math.sqrt(vx * vx + vz * vz);
+        double nx;
+        double nz;
+        if (len > 1.0e-5) {
+            nx = vx / len;
+            nz = vz / len;
+        } else {
+            double yaw = Math.toRadians(player.getYRot());
+            nx = -Math.sin(yaw);
+            nz = Math.cos(yaw);
+        }
+        // фронт стартує метрів за 600 від гравця проти вітру
+        double sx = player.getX() - nx * 900.0;
+        double sz = player.getZ() - nz * 900.0;
+        Storms.summonSquall(stage, sx, sz, Wind.x(0.0f), Wind.z(0.0f), nx, nz, gameTime);
+
+        String what = stage == 1 ? "1: хмарна лінія без дощу"
+                : (stage == 2 ? "2: шквал із дощем і блискавками"
+                : "3: сильний шквал, зриває листя з дерев");
+        say("Шквальна лінія, стадія " + what + ". Вона формується метрів за 600 і рухається на вас за вітром."
+                + (raised ? " Вітер був слабкий, тому я виставив 8 блоків/с (повернути: /vortex wind auto)." : ""));
         return 1;
     }
 

@@ -64,7 +64,11 @@ public final class Storms {
         final float ph2;
         final boolean natural;
         final boolean sup;      // суперкомірка: об'ємна хмара з баштою й ковадлом
-        final boolean shafts;   // чи малювати стовпи дощу: лише великі грози й суперкомірка
+        final boolean shafts;   // стовп дощу під суперкоміркою (під шквалом стовпи свої)
+        boolean sq;             // шквальна лінія
+        int stage;              // стадія шквалу: 1 хмарна лінія, 2 шквал, 3 сильний шквал зі зривом листя
+        float nx;               // напрямок руху лінії (одиничний)
+        float nz;
         final float rate;       // ймовірність блискавки за 12 тіків на піку
         float killAt = -1.0f;
         float flash;            // поточна яскравість блискавки 0..1 (рахує Lightning)
@@ -73,7 +77,7 @@ public final class Storms {
              float ph1, float ph2, boolean natural, boolean sup, float rate) {
             this.id = id;
             this.sup = sup;
-            this.shafts = sup || radius >= 340.0f;
+            this.shafts = sup;
             this.rate = rate;
             this.cx = cx;
             this.cz = cz;
@@ -112,6 +116,120 @@ public final class Storms {
             return grow * life;
         }
 
+        // ---------------------------------------------------------------- шквальна лінія
+        static final float SQ_DEPTH = 240.0f;   // півтовщина смуги вздовж руху, блоків
+        float sqU;                              // результат lineCoords: уздовж лінії
+        float sqV;                              // вздовж руху, 0 у центрі смуги, + це фронт
+
+        float lineHalf(float time) {
+            return radius * (0.30f + 0.70f * grow(time));
+        }
+
+        float lineDepth(float time) {
+            return SQ_DEPTH * (0.6f + 0.4f * grow(time));
+        }
+
+        /** Фронт злегка випнутий уперед посередині, як дуга. */
+        float bow(float u, float lh) {
+            float t = u / lh;
+            return t * t >= 1.0f ? 0.0f : 70.0f * (1.0f - t * t);
+        }
+
+        void lineCoords(float xs, float zs, float time) {
+            float dx = xs - cx;
+            float dz = zs - cz;
+            float lh = lineHalf(time);
+            sqU = -dx * nz + dz * nx;
+            sqV = dx * nx + dz * nz - bow(sqU, lh);
+        }
+
+        /** Затухання вздовж лінії: повна сила всередині, спадає до країв. */
+        float endMask(float time) {
+            float lh = lineHalf(time);
+            return 1.0f - smooth01((Math.abs(sqU) - lh * 0.75f) / (lh * 0.35f));
+        }
+
+        /** Сила шторму найсильніша на фронті й спадає позаду. */
+        float frontProfile(float v, float w) {
+            if (v > w) return 1.0f - smooth01((v - w) / (0.6f * w));
+            return (float) Math.exp((v - w) / (1.4f * w));
+        }
+
+        float stageWeight() {
+            return stage <= 1 ? 0.35f : (stage == 2 ? 0.7f : 1.0f);
+        }
+
+        float sqAt(float xs, float zs, float time) {
+            float amp = amp(time);
+            if (amp <= 0.001f) return 0.0f;
+            float lh = lineHalf(time);
+            float w = lineDepth(time);
+            float dx = xs - cx;
+            float dz = zs - cz;
+            float lim = lh * 1.2f + w * 2.5f;
+            if (dx * dx + dz * dz >= lim * lim) return 0.0f;
+            lineCoords(xs, zs, time);
+            float mu = endMask(time);
+            if (mu <= 0.0f) return 0.0f;
+            float mv = smooth01((sqV + 1.8f * w) / (0.8f * w)) * (1.0f - smooth01((sqV - w) / (0.35f * w)));
+            return mu * mv * amp * (stage <= 1 ? 0.75f : 1.0f);
+        }
+
+        /** Дощ у смузі позаду фронту, з розривами вздовж лінії. Лише у стадіях 2 і 3. */
+        float sqRainAt(float xs, float zs, float time) {
+            if (stage < 2) return 0.0f;
+            float amp = amp(time);
+            if (amp <= 0.001f) return 0.0f;
+            float lh = lineHalf(time);
+            float w = lineDepth(time);
+            float dx = xs - cx;
+            float dz = zs - cz;
+            float lim = lh * 1.2f + w * 2.5f;
+            if (dx * dx + dz * dz >= lim * lim) return 0.0f;
+            lineCoords(xs, zs, time);
+            float mu = endMask(time);
+            if (mu <= 0.0f) return 0.0f;
+            float mv = smooth01((sqV + 0.9f * w) / (0.4f * w)) * (1.0f - smooth01((sqV - 0.1f * w) / (0.3f * w)));
+            if (mv <= 0.0f) return 0.0f;
+            float n = CloudRenderer.noise3(sqU * 0.006f + id * 0.31f, 3.7f, time * 0.0004f, 151);
+            float patch = smooth01((n - 0.22f) / 0.35f);
+            return mu * mv * patch * amp;
+        }
+
+        float sqWindAt(float xs, float zs, float time) {
+            float amp = amp(time);
+            if (amp <= 0.001f) return 0.0f;
+            float lh = lineHalf(time);
+            float w = lineDepth(time);
+            float dx = xs - cx;
+            float dz = zs - cz;
+            float lim = lh * 1.2f + w * 4.0f;
+            if (dx * dx + dz * dz >= lim * lim) return 0.0f;
+            lineCoords(xs, zs, time);
+            float mu = endMask(time);
+            if (mu <= 0.0f) return 0.0f;
+            float stageW = stage <= 1 ? 0.2f : (stage == 2 ? 0.55f : 1.0f);
+            return mu * frontProfile(sqV, w) * amp * stageW;
+        }
+
+        /** Руйнування листя: лише стадія 3, сильніше на фронті й слабше позаду. */
+        float sqDamageAt(float xs, float zs, float time) {
+            if (stage < 3) return 0.0f;
+            float amp = amp(time);
+            if (amp <= 0.2f) return 0.0f;
+            float lh = lineHalf(time);
+            float w = lineDepth(time);
+            float dx = xs - cx;
+            float dz = zs - cz;
+            float lim = lh * 1.2f + w * 4.0f;
+            if (dx * dx + dz * dz >= lim * lim) return 0.0f;
+            lineCoords(xs, zs, time);
+            float mu = endMask(time);
+            if (mu <= 0.0f) return 0.0f;
+            float f = frontProfile(sqV, w);
+            return mu * f * f * smooth01((amp - 0.2f) / 0.4f);
+        }
+
         float grow(float time) {
             return smooth01((time - start) / form);
         }
@@ -136,6 +254,7 @@ public final class Storms {
 
         /** Сила дощу цієї клітини: у суперкомірки тільки в зоні опадів, у решти як інтенсивність. */
         float rainAt(float xs, float zs, float time) {
+            if (sq) return sqRainAt(xs, zs, time);
             if (!sup) return at(xs, zs, time);
             float amp = amp(time);
             if (amp <= 0.001f) return 0.0f;
@@ -150,6 +269,7 @@ public final class Storms {
 
         /** Інтенсивність цієї клітини 0..1 у точці простору хмар. */
         float at(float xs, float zs, float time) {
+            if (sq) return sqAt(xs, zs, time);
             float amp = amp(time);
             if (amp <= 0.001f) return 0.0f;
 
@@ -212,6 +332,28 @@ public final class Storms {
         float ph2 = (float) (Math.random() * 6.2832);
         SUMMONED.add(new Cell(nextId++, (float) (worldX - windX), (float) (worldZ - windZ), (float) gameTime,
                 440.0f, 3000.0f, 14000.0f, 3000.0f, ph1, ph2, false, true, 0.16f));
+        dirty = true;
+    }
+
+    /**
+     * Призвати шквальну лінію. Вона рухається разом із хмарами; (nx, nz) це напрямок руху.
+     * stage: 1 хмарна лінія, 2 шквал із дощем, 3 сильний шквал зі зривом листя.
+     */
+    public static void summonSquall(int stage, double worldX, double worldZ, double windX, double windZ,
+                                    double nx, double nz, long gameTime) {
+        if (SUMMONED.size() >= 8) {
+            SUMMONED.remove(0);
+        }
+        float rate = stage <= 1 ? 0.0f : (stage == 2 ? 0.10f : 0.16f);
+        float hold = stage <= 1 ? 9000.0f : 12000.0f;
+        Cell c = new Cell(nextId++, (float) (worldX - windX), (float) (worldZ - windZ), (float) gameTime,
+                1800.0f, 2400.0f, hold, 3000.0f, 0.0f, 0.0f, false, false, rate);
+        c.sq = true;
+        c.stage = stage;
+        double len = Math.sqrt(nx * nx + nz * nz);
+        c.nx = len > 1.0e-6 ? (float) (nx / len) : 1.0f;
+        c.nz = len > 1.0e-6 ? (float) (nz / len) : 0.0f;
+        SUMMONED.add(c);
         dirty = true;
     }
 
@@ -323,6 +465,11 @@ public final class Storms {
         float best = 0.0f;
         for (int i = 0; i < ACTIVE.size(); i++) {
             Cell c = ACTIVE.get(i);
+            if (c.sq) {
+                float rv = c.sqRainAt(xs, zs, time) * 1.4f;
+                if (rv > best) best = Math.min(1.0f, rv);
+                continue;
+            }
             if (!c.shafts) continue;
             float amp = c.amp(time);
             if (amp < 0.3f) continue;
@@ -341,6 +488,11 @@ public final class Storms {
         float best = 0.0f;
         for (int i = 0; i < ACTIVE.size(); i++) {
             Cell c = ACTIVE.get(i);
+            if (c.sq) {
+                float wv = c.sqWindAt(xs, zs, time);
+                if (wv > best) best = wv;
+                continue;
+            }
             if (!c.sup) continue;
             float amp = c.amp(time);
             if (amp <= 0.01f) continue;
@@ -348,6 +500,18 @@ public final class Storms {
             float dz = zs - c.cz;
             float d = Mth.sqrt(dx * dx + dz * dz);
             float v = (1.0f - smooth01(d / (c.curRadius(time) * 1.2f))) * amp;
+            if (v > best) best = v;
+        }
+        return best;
+    }
+
+    /** Сила руйнування листя 0..1 у точці простору хмар (лише сильні шквали). */
+    static float squallDamage(float xs, float zs, float time) {
+        float best = 0.0f;
+        for (int i = 0; i < ACTIVE.size(); i++) {
+            Cell c = ACTIVE.get(i);
+            if (!c.sq || c.stage < 3) continue;
+            float v = c.sqDamageAt(xs, zs, time);
             if (v > best) best = v;
         }
         return best;
@@ -375,6 +539,7 @@ public final class Storms {
         float pz = z;
         for (int i = 0; i < ACTIVE.size(); i++) {
             Cell c = ACTIVE.get(i);
+            if (c.sq) continue;
             float reach = c.radius * 2.2f;
             float dx = px - c.cx;
             float dz = pz - c.cz;

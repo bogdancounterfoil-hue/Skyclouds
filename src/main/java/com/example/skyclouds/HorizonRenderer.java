@@ -12,13 +12,17 @@ import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 
 /**
- * Обрійний шар: дуже далекі хмари (кілька кілометрів) однією м'якою поверхнею з прозорістю,
- * без стінок і об'єму. Знизу далекі хмари виглядають саме так, тож цього досить, а коштує це мало:
- * сітка груба, перебудова раз на 30 секунд. Малюється стисненим до камери, щоб не обрізатися
- * дальньою площиною, і без запису глибини, тож не заважає ближчим шарам.
+ * Обрійний шар: дуже далекі хмари (кілька кілометрів) однією поверхнею з прозорістю, без стінок і
+ * об'єму. Знизу далекі хмари виглядають саме так, тож цього досить, а коштує це мало.
+ * Малюється стисненим до камери, щоб не обрізатися дальньою площиною, і без запису глибини.
+ *
+ * Перебудова йде частинами протягом кількох кадрів (по кілька рядків сітки за кадр), тому
+ * не дає підвисань. Далекі хмари мають контрастніше затінення й різкіші краї, ніж раніше,
+ * і блякнуть до обрію, як у повітряній перспективі.
  */
 final class HorizonRenderer {
     private static final int REBUILD_TICKS = 600;
+    private static final int FRAMES = 14;        // за скільки кадрів будується меш
 
     private static VertexBuffer buffer;
     private static boolean has;
@@ -32,6 +36,23 @@ final class HorizonRenderer {
     private static double bWx;
     private static double bWz;
 
+    // задача, що будується
+    private static boolean building;
+    private static int jAx;
+    private static int jAz;
+    private static int jStep;
+    private static int jRc;
+    private static int jInner;
+    private static double jCov;
+    private static long jSlot;
+    private static double jWx;
+    private static double jWz;
+    private static long jTime;
+    private static int jRow;
+    private static float[] jAlpha;
+    private static int[] jColor;
+    private static float[] jY;
+
     private HorizonRenderer() {}
 
     static boolean has() {
@@ -44,18 +65,23 @@ final class HorizonRenderer {
             buffer = null;
         }
         has = false;
+        building = false;
         bAx = Integer.MIN_VALUE;
         bRc = -1;
     }
 
-    /** Повертає true, якщо перебудував меш (щоб викликач не перебудовував щось ще в цьому кадрі). */
+    /** Повертає true, якщо цього кадру була робота над мешем (щоб не будувати щось важке ще й тут). */
     static boolean update(Vec3 cam, double wx, double wz, long gameTime, int horizon, int inner, double coverage,
                           int cloudBase) {
         if (horizon <= 0 || horizon <= inner + 200) {
             clear();
             return false;
         }
-        int step = Math.max(64, horizon / 48);
+        if (building) {
+            advance();
+            return true;
+        }
+        int step = Math.max(56, horizon / 100);
         int rc = horizon / step;
         int snap = step * 4;
         int ax = Math.floorDiv(Mth.floor(cam.x), snap) * snap;
@@ -66,17 +92,118 @@ final class HorizonRenderer {
                 && slot == bSlot) {
             return false;
         }
-        rebuild(ax, az, step, rc, innerQ, wx, wz, (float) coverage, gameTime, cloudBase);
-        bAx = ax;
-        bAz = az;
-        bStep = step;
-        bRc = rc;
-        bInner = innerQ;
-        bCov = coverage;
-        bSlot = slot;
-        bWx = wx;
-        bWz = wz;
+        int size = 2 * rc + 1;
+        jAx = ax;
+        jAz = az;
+        jStep = step;
+        jRc = rc;
+        jInner = innerQ;
+        jCov = coverage;
+        jSlot = slot;
+        jWx = wx;
+        jWz = wz;
+        jTime = gameTime;
+        jRow = 0;
+        if (jAlpha == null || jAlpha.length != size * size) {
+            jAlpha = new float[size * size];
+            jColor = new int[size * size];
+            jY = new float[size * size];
+        }
+        building = true;
+        advance();
         return true;
+    }
+
+    private static void advance() {
+        int size = 2 * jRc + 1;
+        int rows = Math.max(4, size / FRAMES + 1);
+        int end = Math.min(size, jRow + rows);
+        float base = 1.0f - (float) jCov;
+        float time = (float) jTime;
+        float radius = jRc * (float) jStep;
+        float ramp = Math.max(1.0f, 0.2f * (radius - jInner));
+
+        for (int i = jRow; i < end; i++) {
+            float lx = (i - jRc) * (float) jStep;
+            for (int j = 0; j < size; j++) {
+                float lz = (j - jRc) * (float) jStep;
+                int idx = i * size + j;
+                float dist = Mth.sqrt(lx * lx + lz * lz);
+                if (dist > radius || dist < jInner - 1.0f) {
+                    jAlpha[idx] = 0.0f;
+                    jColor[idx] = CloudRenderer.color(0.8f, 0.0f);
+                    jY[idx] = 0.0f;
+                    continue;
+                }
+                float xs = (float) (jAx + lx - jWx);
+                float zs = (float) (jAz + lz - jWz);
+                float s = Storms.intensity(xs, zs, time);
+                float d = CloudRenderer.density(xs, zs, time, 64, s);
+                float t = Mth.clamp((d - base) / 0.20f, 0.0f, 1.0f);
+                float a = Storms.smooth01(Mth.clamp(t * 1.3f, 0.0f, 1.0f));
+                a *= Storms.smooth01((dist - jInner) / ramp);
+                a *= 1.0f - Storms.smooth01((dist - radius * 0.82f) / (radius * 0.18f));
+                jAlpha[idx] = a * 0.92f;
+
+                // контрастне затінення: великі "плями" світла й тіні, шторм темний
+                float lump = CloudRenderer.noise3(xs * 0.0045f, zs * 0.0045f, time * 0.0003f, 31);
+                float shade = 0.92f - 0.30f * t - 0.34f * Math.min(1.0f, s) + (lump - 0.5f) * 0.34f;
+                // повітряна перспектива: далеке блякне до світлого
+                float haze = 0.35f * (dist / radius);
+                shade = shade + (0.90f - shade) * haze;
+                shade = Mth.clamp(shade, 0.15f, 1.0f);
+                jColor[idx] = CloudRenderer.color(shade, jAlpha[idx]);
+                jY[idx] = 3.0f + 16.0f * a;
+            }
+        }
+        jRow = end;
+        if (jRow >= size) {
+            finish();
+            building = false;
+        }
+    }
+
+    private static void finish() {
+        int size = 2 * jRc + 1;
+        BufferBuilder bb = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+        for (int i = 0; i < size - 1; i++) {
+            float x0 = (i - jRc) * (float) jStep;
+            float x1 = x0 + jStep;
+            for (int j = 0; j < size - 1; j++) {
+                int a = i * size + j;
+                int b = a + size;
+                int c = b + 1;
+                int d = a + 1;
+                if (jAlpha[a] < 0.02f && jAlpha[b] < 0.02f && jAlpha[c] < 0.02f && jAlpha[d] < 0.02f) continue;
+                float z0 = (j - jRc) * (float) jStep;
+                float z1 = z0 + jStep;
+                bb.addVertex(x0, jY[a], z0).setColor(jColor[a]);
+                bb.addVertex(x1, jY[b], z0).setColor(jColor[b]);
+                bb.addVertex(x1, jY[c], z1).setColor(jColor[c]);
+                bb.addVertex(x0, jY[d], z1).setColor(jColor[d]);
+            }
+        }
+        MeshData mesh = bb.build();
+        if (mesh == null) {
+            has = false;
+        } else {
+            if (buffer == null) {
+                buffer = new VertexBuffer(VertexBuffer.Usage.STATIC);
+            }
+            buffer.bind();
+            buffer.upload(mesh);
+            VertexBuffer.unbind();
+            has = true;
+        }
+        bAx = jAx;
+        bAz = jAz;
+        bStep = jStep;
+        bRc = jRc;
+        bInner = jInner;
+        bCov = jCov;
+        bSlot = jSlot;
+        bWx = jWx;
+        bWz = jWz;
     }
 
     static void draw(Vec3 cam, double wx, double wz, int cloudBase, Matrix4f modelView, Matrix4f projection) {
@@ -90,77 +217,5 @@ final class HorizonRenderer {
         buffer.bind();
         buffer.drawWithShader(mv, projection, RenderSystem.getShader());
         VertexBuffer.unbind();
-    }
-
-    private static void rebuild(int ax, int az, int step, int rc, int inner, double wx, double wz, float coverage,
-                                long gameTime, int cloudBase) {
-        int size = 2 * rc + 1;
-        float base = 1.0f - coverage;
-        float time = (float) gameTime;
-        float radius = rc * (float) step;
-        float ramp = Math.max(1.0f, 0.2f * (radius - inner));
-
-        float[] alpha = new float[size * size];
-        int[] color = new int[size * size];
-        float[] yy = new float[size * size];
-
-        for (int i = 0; i < size; i++) {
-            float lx = (i - rc) * (float) step;
-            for (int j = 0; j < size; j++) {
-                float lz = (j - rc) * (float) step;
-                int idx = i * size + j;
-                float dist = Mth.sqrt(lx * lx + lz * lz);
-                if (dist > radius || dist < inner - 1.0f) {
-                    alpha[idx] = 0.0f;
-                    color[idx] = CloudRenderer.color(0.8f, 0.0f);
-                    continue;
-                }
-                float xs = (float) (ax + lx - wx);
-                float zs = (float) (az + lz - wz);
-                float s = Storms.intensity(xs, zs, time);
-                float d = CloudRenderer.density(xs, zs, time, 64, s);
-                float t = Mth.clamp((d - base) / 0.28f, 0.0f, 1.0f);
-                float a = Storms.smooth01(t);
-                a *= Storms.smooth01((dist - inner) / ramp);
-                a *= 1.0f - Storms.smooth01((dist - radius * 0.8f) / (radius * 0.2f));
-                alpha[idx] = a * 0.88f;
-                // далекі хмари світліші й сірішають до обрію; шторм темніший
-                float shade = 0.90f - 0.26f * t - 0.30f * Math.min(1.0f, s);
-                shade = Mth.clamp(shade, 0.15f, 1.0f);
-                color[idx] = CloudRenderer.color(shade, alpha[idx]);
-                yy[idx] = 3.0f + 10.0f * a;
-            }
-        }
-
-        BufferBuilder bb = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
-        for (int i = 0; i < size - 1; i++) {
-            float x0 = (i - rc) * (float) step;
-            float x1 = x0 + step;
-            for (int j = 0; j < size - 1; j++) {
-                int a = i * size + j;
-                int b = a + size;
-                int c = b + 1;
-                int d = a + 1;
-                if (alpha[a] < 0.02f && alpha[b] < 0.02f && alpha[c] < 0.02f && alpha[d] < 0.02f) continue;
-                float z0 = (j - rc) * (float) step;
-                float z1 = z0 + step;
-                bb.addVertex(x0, yy[a], z0).setColor(color[a]);
-                bb.addVertex(x1, yy[b], z0).setColor(color[b]);
-                bb.addVertex(x1, yy[c], z1).setColor(color[c]);
-                bb.addVertex(x0, yy[d], z1).setColor(color[d]);
-            }
-        }
-        MeshData mesh = bb.build();
-        if (mesh == null) {
-            has = false;
-            return;
-        }
-        if (buffer == null) {
-            buffer = new VertexBuffer(VertexBuffer.Usage.STATIC);
-        }
-        buffer.bind();
-        buffer.upload(mesh);
-        VertexBuffer.unbind();
-        has = true;
     }
 }

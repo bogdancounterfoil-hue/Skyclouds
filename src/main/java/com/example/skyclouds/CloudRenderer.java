@@ -44,6 +44,9 @@ public final class CloudRenderer {
     // далекий шар до обрію: вузли через 16 блоків, оновлюється кожні 80 тіків
     private static final Layer FAR = new Layer(16, 2, 80);
 
+    // чи потрібен верх хмар (камера вище за шар); рахується в onRenderStage
+    private static boolean wantTop;
+
     private CloudRenderer() {}
 
     @SubscribeEvent
@@ -74,6 +77,7 @@ public final class CloudRenderer {
 
         int height = CloudConfig.HEIGHT.get();
         float time = (float) gameTime + partial;
+        wantTop = cam.y > height - 8.0;
 
         boolean rebuilt = NEAR.update(cam, wx, wz, gameTime, nearBlocks / 4, 0, farOn ? 0.30f : 0.12f, coverage);
         boolean farRebuilt = false;
@@ -131,12 +135,17 @@ public final class CloudRenderer {
         HorizonRenderer.draw(cam, wx, wz, height, modelView, projection);
         RenderSystem.depthMask(true);
 
-        // об'ємні суперкомірки
+        // об'ємні суперкомірки і шквальні лінії
         SupercellRenderer.render(cam, partial, time, height, r, g, b, modelView, projection);
+        RenderSystem.depthMask(true);
+        SquallRenderer.render(cam, partial, time, height, r, g, b, modelView, projection);
 
+        // шари хмар без запису глибини: напівпрозорі квадрати не перекривають один одного дірками
+        RenderSystem.depthMask(false);
         RenderSystem.setShaderColor(r2, g2, b2, 1.0f);
         FAR.draw(modelView, projection, cam, wx, wz, height);
         NEAR.draw(modelView, projection, cam, wx, wz, height);
+        RenderSystem.depthMask(true);
 
         if (CloudConfig.RAIN_SHAFTS.get()) {
             RenderSystem.setShaderColor(r2, g2, b2, 1.0f);
@@ -145,6 +154,8 @@ public final class CloudRenderer {
         if (CloudConfig.LIGHTNING.get()) {
             Lightning.render(cam, partial, height, modelView, projection);
         }
+
+        SquallDamage.render(cam, partial, modelView, projection);
 
         if (CloudConfig.RAIN.get() && cam.y < height) {
             RenderSystem.setShaderColor(r2, g2, b2, 1.0f);
@@ -165,6 +176,8 @@ public final class CloudRenderer {
         HorizonRenderer.clear();
         StormFog.reset();
         SupercellRenderer.clear();
+        SquallRenderer.clear();
+        SquallDamage.clear();
         RainShafts.clear();
         Lightning.clear();
         RainRenderer.clear();
@@ -179,8 +192,11 @@ public final class CloudRenderer {
         final int snap;
         final int morphTicks;
 
-        VertexBuffer buffer;
+        VertexBuffer buffer;      // низ хмар
+        VertexBuffer topBuffer;   // верх хмар, лише коли камера вище
         boolean has;
+        boolean hasTop;
+        boolean bTop;
 
         int bAx = Integer.MIN_VALUE;
         int bAz = Integer.MIN_VALUE;
@@ -202,7 +218,12 @@ public final class CloudRenderer {
                 buffer.close();
                 buffer = null;
             }
+            if (topBuffer != null) {
+                topBuffer.close();
+                topBuffer = null;
+            }
             has = false;
+            hasTop = false;
             bAx = Integer.MIN_VALUE;
             bRc = -1;
         }
@@ -218,7 +239,7 @@ public final class CloudRenderer {
             long morph = gameTime / morphTicks;
 
             if (ax == bAx && az == bAz && wxc == bWxc && wzc == bWzc && rc == bRc && inner == bInner
-                    && coverage == bCov && morph == bMorph) {
+                    && coverage == bCov && morph == bMorph && wantTop == bTop) {
                 return false;
             }
             rebuild(ax, az, wxc, wzc, rc, inner, fadeRatio, (float) coverage, gameTime);
@@ -230,6 +251,7 @@ public final class CloudRenderer {
             bInner = inner;
             bCov = coverage;
             bMorph = morph;
+            bTop = wantTop;
             return true;
         }
 
@@ -243,6 +265,11 @@ public final class CloudRenderer {
             buffer.bind();
             buffer.drawWithShader(mv, projection, RenderSystem.getShader());
             VertexBuffer.unbind();
+            if (hasTop && topBuffer != null) {
+                topBuffer.bind();
+                topBuffer.drawWithShader(mv, projection, RenderSystem.getShader());
+                VertexBuffer.unbind();
+            }
         }
 
         void rebuild(int ax, int az, int wxc, int wzc, int rc, int inner, float fadeRatio, float coverage,
@@ -314,9 +341,8 @@ public final class CloudRenderer {
                 }
             }
 
-            // --- меш ---
+            // --- меш: низ окремо від верху. Без запису глибини, тому верх малюємо лише коли камера над хмарами ---
             BufferBuilder bb = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
-
             for (int i = 1; i < size - 2; i++) {
                 float x0 = (i - 1 - rc) * (float) cell;
                 float x1 = x0 + cell;
@@ -332,12 +358,6 @@ public final class CloudRenderer {
                     float z0 = (j - 1 - rc) * (float) cell;
                     float z1 = z0 + cell;
 
-                    // верх
-                    bb.addVertex(x0, hgt[a], z0).setColor(color(top[a], alp[a]));
-                    bb.addVertex(x0, hgt[b], z1).setColor(color(top[b], alp[b]));
-                    bb.addVertex(x1, hgt[c], z1).setColor(color(top[c], alp[c]));
-                    bb.addVertex(x1, hgt[d], z0).setColor(color(top[d], alp[d]));
-
                     // низ: дзеркальний, пологіший, темніший
                     bb.addVertex(x0, -BELLY * hgt[a], z0).setColor(color(bot[a], alp[a]));
                     bb.addVertex(x0, -BELLY * hgt[b], z1).setColor(color(bot[b], alp[b]));
@@ -345,19 +365,51 @@ public final class CloudRenderer {
                     bb.addVertex(x1, -BELLY * hgt[d], z0).setColor(color(bot[d], alp[d]));
                 }
             }
-
             MeshData mesh = bb.build();
             if (mesh == null) {
                 has = false;
-                return;
+            } else {
+                if (buffer == null) {
+                    buffer = new VertexBuffer(VertexBuffer.Usage.STATIC);
+                }
+                buffer.bind();
+                buffer.upload(mesh);
+                VertexBuffer.unbind();
+                has = true;
             }
-            if (buffer == null) {
-                buffer = new VertexBuffer(VertexBuffer.Usage.STATIC);
+
+            hasTop = false;
+            if (wantTop) {
+                BufferBuilder tb = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+                for (int i = 1; i < size - 2; i++) {
+                    float x0 = (i - 1 - rc) * (float) cell;
+                    float x1 = x0 + cell;
+                    for (int j = 1; j < size - 2; j++) {
+                        int a = i * size + j;
+                        int b = a + 1;
+                        int d = a + size;
+                        int c = d + 1;
+                        float maxAlpha = Math.max(Math.max(alp[a], alp[b]), Math.max(alp[c], alp[d]));
+                        if (maxAlpha <= 0.02f) continue;
+                        float z0 = (j - 1 - rc) * (float) cell;
+                        float z1 = z0 + cell;
+                        tb.addVertex(x0, hgt[a], z0).setColor(color(top[a], alp[a]));
+                        tb.addVertex(x0, hgt[b], z1).setColor(color(top[b], alp[b]));
+                        tb.addVertex(x1, hgt[c], z1).setColor(color(top[c], alp[c]));
+                        tb.addVertex(x1, hgt[d], z0).setColor(color(top[d], alp[d]));
+                    }
+                }
+                MeshData topMesh = tb.build();
+                if (topMesh != null) {
+                    if (topBuffer == null) {
+                        topBuffer = new VertexBuffer(VertexBuffer.Usage.STATIC);
+                    }
+                    topBuffer.bind();
+                    topBuffer.upload(topMesh);
+                    VertexBuffer.unbind();
+                    hasTop = true;
+                }
             }
-            buffer.bind();
-            buffer.upload(mesh);
-            VertexBuffer.unbind();
-            has = true;
         }
     }
 

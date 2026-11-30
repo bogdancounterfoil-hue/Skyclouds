@@ -43,7 +43,7 @@ public final class CloudConfig {
 
     public static final ModConfigSpec.IntValue HORIZON_DISTANCE = B
             .comment("How far (blocks) the cheap horizon cloud layer reaches; 0 = off")
-            .defineInRange("horizonDistance", 3000, 0, 8000);
+            .defineInRange("horizonRange", 6000, 0, 12000);
 
     public static final ModConfigSpec.BooleanValue RAIN_SHAFTS = B
             .comment("Draw light-grey rain columns under storms, visible from far away")
@@ -52,6 +52,10 @@ public final class CloudConfig {
     public static final ModConfigSpec.BooleanValue LIGHTNING = B
             .comment("Draw branching lightning on and under storm clouds")
             .define("lightning", true);
+
+    public static final ModConfigSpec.BooleanValue SQUALL_DAMAGE = B
+            .comment("Severe squalls (stage 3) strip leaves from trees near the player (client side only)")
+            .define("squallDamage", true);
 
     public static final ModConfigSpec.BooleanValue WIND_PARTICLES = B
             .comment("Wind pushes particles (torch flames, smoke, sparks)")

@@ -148,7 +148,17 @@ final class Lightning {
         boolean toGround = next() < 0.4f;
         float groundY = 45.0f - cloudBase;      // низ розряду відносно низу хмар
 
-        if (c.sup) {
+        if (c.sq) {
+            float lh = c.lineHalf(time);
+            float u = (next() * 2.0f - 1.0f) * lh * 0.85f;
+            if (toGround) {
+                SquallRenderer.surface(c, time, u, 0.15f + next() * 0.25f, P);
+                channel(b, P, groundY, 1.0f, 2);
+            } else {
+                float p0 = next() < 0.5f ? 0.60f + next() * 0.30f : 0.05f + next() * 0.35f;
+                crawlSq(b, c, time, u, p0, 18 + (int) (next() * 14), 1.0f, 2);
+            }
+        } else if (c.sup) {
             float ang = next() * Mth.TWO_PI;
             if (toGround) {
                 // від краю низу хмари вниз до землі
@@ -235,6 +245,30 @@ final class Lightning {
         }
     }
 
+    /** Розряд повзе по поверхні шквальної хмари вздовж лінії, розгалужуючись. */
+    private static void crawlSq(Bolt b, Storms.Cell c, float time, float u0, float p0, int steps, float w, int depth) {
+        float u = u0;
+        float p = p0;
+        float[] cur = new float[3];
+        float[] nxt = new float[3];
+        SquallRenderer.surface(c, time, u, p, cur);
+        float du = (next() < 0.5f ? -1.0f : 1.0f) * (18.0f + next() * 22.0f);
+        float lo = p0 >= 0.5f ? 0.52f : 0.02f;
+        float hi = p0 >= 0.5f ? 0.98f : 0.48f;
+        for (int i = 0; i < steps; i++) {
+            u += du * (0.7f + next() * 0.6f);
+            p = Mth.clamp(p + (next() - 0.5f) * 0.08f, lo, hi);
+            SquallRenderer.surface(c, time, u, p, nxt);
+            add(b, cur, nxt, w);
+            if (depth > 0 && next() < 0.2f) {
+                crawlSq(b, c, time, u, p, 4 + (int) (next() * 5), w * 0.55f, depth - 1);
+            }
+            cur[0] = nxt[0];
+            cur[1] = nxt[1];
+            cur[2] = nxt[2];
+        }
+    }
+
     /** Розряд повзе під шаром звичайних хмар. */
     private static void flatCrawl(Bolt b, float[] from, int steps, float w, int depth) {
         float x = from[0];
@@ -271,7 +305,15 @@ final class Lightning {
             double bx = c.cx + ox - cam.x;
             double bz = c.cz + oz - cam.z;
             float dist = (float) Math.sqrt(bx * bx + bz * bz);
-            float k = Projection.cellScale(far, dist, c);
+            float k;
+            if (c.sq && b.n > 0) {
+                float sx = (float) bx + b.seg[0];
+                float sy = cloudBase - (float) cam.y + b.seg[1];
+                float sz = (float) bz + b.seg[2];
+                k = Projection.remapScale(far, Mth.sqrt(sx * sx + sy * sy + sz * sz));
+            } else {
+                k = Projection.cellScale(far, dist, c);
+            }
             float fl = b.flash;
             int coreA = (int) (255.0f * Math.min(1.0f, fl));
             int glowA = (int) (70.0f * fl);
