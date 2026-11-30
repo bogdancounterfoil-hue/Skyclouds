@@ -24,7 +24,8 @@ final class HorizonRenderer {
     private static final int REBUILD_TICKS = 600;
     private static final int FRAMES = 14;        // за скільки кадрів будується меш
 
-    private static VertexBuffer buffer;
+    private static VertexBuffer buffer;      // низ
+    private static VertexBuffer topBuffer;   // верх із баштами
     private static boolean has;
     private static int bAx = Integer.MIN_VALUE;
     private static int bAz = Integer.MIN_VALUE;
@@ -50,7 +51,7 @@ final class HorizonRenderer {
     private static long jTime;
     private static int jRow;
     private static float[] jAlpha;
-    private static int[] jColor;
+    private static float[] jShade;
     private static float[] jY;
 
     private HorizonRenderer() {}
@@ -63,6 +64,10 @@ final class HorizonRenderer {
         if (buffer != null) {
             buffer.close();
             buffer = null;
+        }
+        if (topBuffer != null) {
+            topBuffer.close();
+            topBuffer = null;
         }
         has = false;
         building = false;
@@ -81,7 +86,7 @@ final class HorizonRenderer {
             advance();
             return true;
         }
-        int step = Math.max(56, horizon / 100);
+        int step = Math.max(80, horizon / 75);
         int rc = horizon / step;
         int snap = step * 4;
         int ax = Math.floorDiv(Mth.floor(cam.x), snap) * snap;
@@ -106,7 +111,7 @@ final class HorizonRenderer {
         jRow = 0;
         if (jAlpha == null || jAlpha.length != size * size) {
             jAlpha = new float[size * size];
-            jColor = new int[size * size];
+            jShade = new float[size * size];
             jY = new float[size * size];
         }
         building = true;
@@ -131,7 +136,7 @@ final class HorizonRenderer {
                 float dist = Mth.sqrt(lx * lx + lz * lz);
                 if (dist > radius || dist < jInner - 1.0f) {
                     jAlpha[idx] = 0.0f;
-                    jColor[idx] = CloudRenderer.color(0.8f, 0.0f);
+                    jShade[idx] = 0.8f;
                     jY[idx] = 0.0f;
                     continue;
                 }
@@ -152,8 +157,12 @@ final class HorizonRenderer {
                 float haze = 0.35f * (dist / radius);
                 shade = shade + (0.90f - shade) * haze;
                 shade = Mth.clamp(shade, 0.15f, 1.0f);
-                jColor[idx] = CloudRenderer.color(shade, jAlpha[idx]);
-                jY[idx] = 3.0f + 16.0f * a;
+                jShade[idx] = shade;
+                // башти: на обрії хмари високі (сотні блоків), тож видно силует, а не плаский настил
+                float tower = CloudRenderer.noise3(xs * 0.0016f, zs * 0.0016f, time * 0.00025f, 41);
+                float fine = CloudRenderer.noise3(xs * 0.006f, zs * 0.006f, time * 0.0005f, 42);
+                float tall = 70.0f + 420.0f * tower * tower * (0.6f + 0.8f * fine);
+                jY[idx] = a * tall * (0.35f + 0.65f * Math.min(1.0f, dist / radius)) + 3.0f * a;
             }
         }
         jRow = end;
@@ -166,6 +175,25 @@ final class HorizonRenderer {
     private static void finish() {
         int size = 2 * jRc + 1;
         BufferBuilder bb = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+        BufferBuilder tb = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+        int[] belly = new int[size * size];
+        int[] top = new int[size * size];
+        for (int i = 0; i < size; i++) {
+            for (int j = 0; j < size; j++) {
+                int idx = i * size + j;
+                int iL = i > 0 ? idx - size : idx;
+                int iR = i < size - 1 ? idx + size : idx;
+                int jL = j > 0 ? idx - 1 : idx;
+                int jR = j < size - 1 ? idx + 1 : idx;
+                float gx = (jY[iR] - jY[iL]) / (2.0f * jStep);
+                float gz = (jY[jR] - jY[jL]) / (2.0f * jStep);
+                float inv = 1.0f / Mth.sqrt(gx * gx + 1.0f + gz * gz);
+                float lit = Mth.clamp((0.892f - gx * 0.367f - gz * 0.262f) * inv, 0.0f, 1.0f);
+                float sh = jShade[idx];
+                top[idx] = CloudRenderer.color(Math.min(1.0f, sh * (0.66f + 0.42f * lit)), jAlpha[idx]);
+                belly[idx] = CloudRenderer.color(sh * 0.80f, jAlpha[idx]);
+            }
+        }
         for (int i = 0; i < size - 1; i++) {
             float x0 = (i - jRc) * (float) jStep;
             float x1 = x0 + jStep;
@@ -177,14 +205,19 @@ final class HorizonRenderer {
                 if (jAlpha[a] < 0.02f && jAlpha[b] < 0.02f && jAlpha[c] < 0.02f && jAlpha[d] < 0.02f) continue;
                 float z0 = (j - jRc) * (float) jStep;
                 float z1 = z0 + jStep;
-                bb.addVertex(x0, jY[a], z0).setColor(jColor[a]);
-                bb.addVertex(x1, jY[b], z0).setColor(jColor[b]);
-                bb.addVertex(x1, jY[c], z1).setColor(jColor[c]);
-                bb.addVertex(x0, jY[d], z1).setColor(jColor[d]);
+                tb.addVertex(x0, jY[a], z0).setColor(top[a]);
+                tb.addVertex(x1, jY[b], z0).setColor(top[b]);
+                tb.addVertex(x1, jY[c], z1).setColor(top[c]);
+                tb.addVertex(x0, jY[d], z1).setColor(top[d]);
+                bb.addVertex(x0, -0.12f * jY[a], z0).setColor(belly[a]);
+                bb.addVertex(x1, -0.12f * jY[b], z0).setColor(belly[b]);
+                bb.addVertex(x1, -0.12f * jY[c], z1).setColor(belly[c]);
+                bb.addVertex(x0, -0.12f * jY[d], z1).setColor(belly[d]);
             }
         }
         MeshData mesh = bb.build();
-        if (mesh == null) {
+        MeshData topMesh = tb.build();
+        if (mesh == null || topMesh == null) {
             has = false;
         } else {
             if (buffer == null) {
@@ -192,6 +225,12 @@ final class HorizonRenderer {
             }
             buffer.bind();
             buffer.upload(mesh);
+            VertexBuffer.unbind();
+            if (topBuffer == null) {
+                topBuffer = new VertexBuffer(VertexBuffer.Usage.STATIC);
+            }
+            topBuffer.bind();
+            topBuffer.upload(topMesh);
             VertexBuffer.unbind();
             has = true;
         }
@@ -214,8 +253,15 @@ final class HorizonRenderer {
         mv.scale(k, k, k);
         mv.translate((float) (bAx + (wx - bWx) - cam.x), (float) (cloudBase - cam.y),
                 (float) (bAz + (wz - bWz) - cam.z));
-        buffer.bind();
-        buffer.drawWithShader(mv, projection, RenderSystem.getShader());
+        boolean below = cam.y < cloudBase;
+        if (below && topBuffer != null) drawBuf(topBuffer, mv, projection);
+        drawBuf(buffer, mv, projection);
+        if (!below && topBuffer != null) drawBuf(topBuffer, mv, projection);
+    }
+
+    private static void drawBuf(VertexBuffer b, Matrix4f mv, Matrix4f projection) {
+        b.bind();
+        b.drawWithShader(mv, projection, RenderSystem.getShader());
         VertexBuffer.unbind();
     }
 }

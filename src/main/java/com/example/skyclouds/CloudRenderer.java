@@ -40,9 +40,9 @@ public final class CloudRenderer {
     private static final float LZ = 0.262f;
 
     // детальний шар біля гравця: вузли через 4 блоки, оновлюється кожні 6 тіків
-    private static final Layer NEAR = new Layer(4, 4, 6);
+    private static final Layer NEAR = new Layer(4, 4, 6, false);
     // далекий шар до обрію: вузли через 16 блоків, оновлюється кожні 80 тіків
-    private static final Layer FAR = new Layer(16, 2, 80);
+    private static final Layer FAR = new Layer(16, 2, 80, true);
 
     // чи потрібен верх хмар (камера вище за шар); рахується в onRenderStage
     private static boolean wantTop;
@@ -91,7 +91,7 @@ public final class CloudRenderer {
             FAR.clear();
         }
         int horizonBlocks = CloudConfig.HORIZON_DISTANCE.get();
-        int horizonInner = farOn ? Math.round(farBlocks * 0.75f) : Math.round(nearBlocks * 0.8f);
+        int horizonInner = farOn ? Math.round(farBlocks * 0.8f) : Math.round(nearBlocks * 0.8f);
         if (!rebuilt && !farRebuilt) {
             HorizonRenderer.update(cam, wx, wz, gameTime, horizonBlocks, horizonInner, coverage, height);
         } else if (horizonBlocks <= 0) {
@@ -191,6 +191,8 @@ public final class CloudRenderer {
         final int cell;
         final int snap;
         final int morphTicks;
+        final boolean alwaysTop;  // далекий шар малюємо з верхом завжди: збоку видно башти й схили
+        float extent = 1000.0f;   // найдальша точка шару від камери, для стиснення до дальньої площини
 
         VertexBuffer buffer;      // низ хмар
         VertexBuffer topBuffer;   // верх хмар, лише коли камера вище
@@ -207,7 +209,8 @@ public final class CloudRenderer {
         double bCov = -1;
         long bMorph = -1;
 
-        Layer(int cell, int snap, int morphTicks) {
+        Layer(int cell, int snap, int morphTicks, boolean alwaysTop) {
+            this.alwaysTop = alwaysTop;
             this.cell = cell;
             this.snap = snap;
             this.morphTicks = morphTicks;
@@ -239,7 +242,7 @@ public final class CloudRenderer {
             long morph = gameTime / morphTicks;
 
             if (ax == bAx && az == bAz && wxc == bWxc && wzc == bWzc && rc == bRc && inner == bInner
-                    && coverage == bCov && morph == bMorph && wantTop == bTop) {
+                    && coverage == bCov && morph == bMorph && (alwaysTop || wantTop) == bTop) {
                 return false;
             }
             rebuild(ax, az, wxc, wzc, rc, inner, fadeRatio, (float) coverage, gameTime);
@@ -251,20 +254,30 @@ public final class CloudRenderer {
             bInner = inner;
             bCov = coverage;
             bMorph = morph;
-            bTop = wantTop;
+            bTop = alwaysTop || wantTop;
+            extent = rc * cell * 1.42f + 300.0f;
             return true;
         }
 
         void draw(Matrix4f modelViewBase, Matrix4f projection, Vec3 cam, double wx, double wz, int height) {
             if (!has || buffer == null) return;
+            float k = Projection.scaleFor(Projection.far(projection), extent);
             Matrix4f mv = new Matrix4f(modelViewBase);
+            if (k < 1.0f) mv.scale(k, k, k);
             mv.translate(
                     (float) ((double) bAx * cell + (wx - (double) bWxc * cell) - cam.x),
                     (float) (height - cam.y),
                     (float) ((double) bAz * cell + (wz - (double) bWzc * cell) - cam.z));
+            boolean below = cam.y < height;
+            // дальній до ближнього: знизу спершу верх, потім низ; зверху навпаки
+            if (below) drawTop(mv, projection);
             buffer.bind();
             buffer.drawWithShader(mv, projection, RenderSystem.getShader());
             VertexBuffer.unbind();
+            if (!below) drawTop(mv, projection);
+        }
+
+        private void drawTop(Matrix4f mv, Matrix4f projection) {
             if (hasTop && topBuffer != null) {
                 topBuffer.bind();
                 topBuffer.drawWithShader(mv, projection, RenderSystem.getShader());
@@ -298,6 +311,8 @@ public final class CloudRenderer {
                     float d = density(x, z, time, cell, s);
                     float t = Mth.clamp((d - base) / 0.25f, 0.0f, 1.0f);
 
+                    float dz = j - 1 - rc;
+                    float dist = Mth.sqrt(dx * dx + dz * dz);
                     float hf = 0.0f;
                     float dk = 1.0f;
                     float bs = 0.93f;
@@ -305,19 +320,27 @@ public final class CloudRenderer {
                         float puff = noise3(x * pf, z * pf, time * 0.0022f, 5);
                         // м'які краї, пагорби зверху; у шторму хмари вищі й темніші
                         hf = MAX_H * (1.0f + 0.6f * s) * Storms.smooth01(t) * (0.7f + 0.6f * puff);
+                        // далекі хмари вищі: здалеку видно башти, а не плаский настил
+                        hf *= 1.0f + 1.6f * Mth.clamp(dist * cell / 1200.0f, 0.0f, 1.0f);
+                        // рвані верхівки: дрібний шум розбиває гладку поверхню ("мильність")
+                        if (cell <= 4) {
+                            float rag = noise3(x * 0.085f, z * 0.085f, time * 0.003f, 21);
+                            hf *= 0.78f + 0.44f * rag;
+                        } else {
+                            float rag = noise3(x * 0.021f, z * 0.021f, time * 0.0015f, 22);
+                            hf *= 0.75f + 0.5f * rag;
+                        }
 
                         float m = noise3(x * 0.007f, z * 0.007f, time * 0.0005f, 13);
                         float mood = Mth.clamp((m - 0.5f) * 1.8f + 0.5f, 0.0f, 1.0f);
                         float thick = Mth.clamp(hf / MAX_H, 0.0f, 1.0f);
-                        dk = (1.0f - 0.12f * mood) * (1.0f - 0.20f * s);
+                        dk = (1.0f - 0.12f * mood) * (1.0f - 0.20f * s) * (0.90f + 0.18f * puff);
                         bs = (0.93f - 0.32f * thick) * (1.0f - 0.30f * mood) * (1.0f - 0.35f * s);
                     }
                     hgt[idx] = hf;
                     dark[idx] = dk;
                     bot[idx] = bs;
 
-                    float dz = j - 1 - rc;
-                    float dist = Mth.sqrt(dx * dx + dz * dz);
                     float fade = 1.0f;
                     if (fadeRatio > 0.0f) {
                         fade = Mth.clamp((1.0f - dist / rc) / fadeRatio, 0.0f, 1.0f);
@@ -337,7 +360,7 @@ public final class CloudRenderer {
                     float gz = (hgt[idx + 1] - hgt[idx - 1]) / (2.0f * cell);
                     float inv = 1.0f / Mth.sqrt(gx * gx + 1.0f + gz * gz);
                     float lit = Mth.clamp((LY - gx * LX - gz * LZ) * inv, 0.0f, 1.0f);
-                    top[idx] = (0.76f + 0.24f * lit) * dark[idx];
+                    top[idx] = (0.60f + 0.40f * lit) * dark[idx];
                 }
             }
 
@@ -379,7 +402,7 @@ public final class CloudRenderer {
             }
 
             hasTop = false;
-            if (wantTop) {
+            if (alwaysTop || wantTop) {
                 BufferBuilder tb = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
                 for (int i = 1; i < size - 2; i++) {
                     float x0 = (i - 1 - rc) * (float) cell;

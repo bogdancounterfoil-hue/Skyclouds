@@ -95,12 +95,7 @@ public final class VortexCommand {
         if (player == null || mc.level == null) return 0;
         long gameTime = mc.level.getGameTime();
 
-        // лінія рухається за вітром і йде на гравця; якщо вітру майже немає, робимо його помірним
         boolean raised = false;
-        if (Wind.speed() * 20.0 < 5.0) {
-            Wind.setOverride(8.0 / 20.0);
-            raised = true;
-        }
         double vx = Wind.velX();
         double vz = Wind.velZ();
         double len = Math.sqrt(vx * vx + vz * vz);
@@ -114,15 +109,15 @@ public final class VortexCommand {
             nx = -Math.sin(yaw);
             nz = Math.cos(yaw);
         }
-        // фронт стартує метрів за 600 від гравця проти вітру
-        double sx = player.getX() - nx * 900.0;
-        double sz = player.getZ() - nz * 900.0;
+        // фронт стартує блоків за 500 від гравця проти вітру
+        double sx = player.getX() - nx * 500.0;
+        double sz = player.getZ() - nz * 500.0;
         Storms.summonSquall(stage, sx, sz, Wind.x(0.0f), Wind.z(0.0f), nx, nz, gameTime);
 
         String what = stage == 1 ? "1: хмарна лінія без дощу"
                 : (stage == 2 ? "2: шквал із дощем і блискавками"
                 : "3: сильний шквал, зриває листя з дерев");
-        say("Шквальна лінія, стадія " + what + ". Вона формується метрів за 600 і рухається на вас за вітром."
+        say("Шквальна лінія, стадія " + what + ". Вона формується блоків за 500 і повільно йде на вас; стадія триває кілька хвилин."
                 + (raised ? " Вітер був слабкий, тому я виставив 8 блоків/с (повернути: /vortex wind auto)." : ""));
         return 1;
     }

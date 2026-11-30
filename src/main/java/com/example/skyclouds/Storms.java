@@ -53,8 +53,10 @@ public final class Storms {
     /** Один осередок негоди. Доступний рендерерам у цьому пакеті. */
     static final class Cell {
         final int id;
-        final float cx;
-        final float cz;
+        float cx;               // у шквалу рухається власним ходом
+        float cz;
+        final float cx0;
+        final float cz0;
         final float start;
         final float radius;
         final float form;
@@ -81,6 +83,8 @@ public final class Storms {
             this.rate = rate;
             this.cx = cx;
             this.cz = cz;
+            this.cx0 = cx;
+            this.cz0 = cz;
             this.start = start;
             this.radius = radius;
             this.form = form;
@@ -117,7 +121,16 @@ public final class Storms {
         }
 
         // ---------------------------------------------------------------- шквальна лінія
-        static final float SQ_DEPTH = 240.0f;   // півтовщина смуги вздовж руху, блоків
+        static final float SQ_DEPTH = 330.0f;   // півтовщина смуги вздовж руху, блоків
+        static final float SQ_SPEED = 0.09f;    // власна швидкість лінії відносно хмар, блоків за тік
+
+        /** Шквальна лінія повільно йде вперед відносно хмар (а хмари дрейфують із вітром). */
+        void advance(float time) {
+            if (!sq) return;
+            float t = Math.max(0.0f, time - start);
+            cx = cx0 + nx * SQ_SPEED * t;
+            cz = cz0 + nz * SQ_SPEED * t;
+        }
         float sqU;                              // результат lineCoords: уздовж лінії
         float sqV;                              // вздовж руху, 0 у центрі смуги, + це фронт
 
@@ -192,7 +205,7 @@ public final class Storms {
             float mv = smooth01((sqV + 0.9f * w) / (0.4f * w)) * (1.0f - smooth01((sqV - 0.1f * w) / (0.3f * w)));
             if (mv <= 0.0f) return 0.0f;
             float n = CloudRenderer.noise3(sqU * 0.006f + id * 0.31f, 3.7f, time * 0.0004f, 151);
-            float patch = smooth01((n - 0.22f) / 0.35f);
+            float patch = 0.8f + 0.2f * smooth01(n / 0.6f);   // суцільна стіна, без розривів
             return mu * mv * patch * amp;
         }
 
@@ -345,14 +358,15 @@ public final class Storms {
             SUMMONED.remove(0);
         }
         float rate = stage <= 1 ? 0.0f : (stage == 2 ? 0.10f : 0.16f);
-        float hold = stage <= 1 ? 9000.0f : 12000.0f;
+        float hold = stage <= 1 ? 14000.0f : (stage == 2 ? 22000.0f : 26000.0f);
         Cell c = new Cell(nextId++, (float) (worldX - windX), (float) (worldZ - windZ), (float) gameTime,
-                1800.0f, 2400.0f, hold, 3000.0f, 0.0f, 0.0f, false, false, rate);
+                2000.0f, 2400.0f, hold, 3000.0f, 0.0f, 0.0f, false, false, rate);
         c.sq = true;
         c.stage = stage;
         double len = Math.sqrt(nx * nx + nz * nz);
         c.nx = len > 1.0e-6 ? (float) (nx / len) : 1.0f;
         c.nz = len > 1.0e-6 ? (float) (nz / len) : 0.0f;
+        c.advance((float) gameTime);
         SUMMONED.add(c);
         dirty = true;
     }
@@ -385,6 +399,9 @@ public final class Storms {
      * перейшла в іншу клітку.
      */
     public static void prepare(float camXs, float camZs, float time, float frequency) {
+        for (int i = 0; i < SUMMONED.size(); i++) {
+            SUMMONED.get(i).advance(time);
+        }
         int key = (int) (time / 20.0f);
         int gx = Mth.floor(camXs / CELL);
         int gz = Mth.floor(camZs / CELL);
