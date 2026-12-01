@@ -11,33 +11,27 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 
-import java.util.ArrayList;
-import java.util.List;
-
 /**
- * Стовпи дощу: прямі світло-сірі циліндри від низу хмари до землі, видно здалеку.
- * Є лише під суперкоміркою (один великий) і під шквальною лінією (низка стовпів уздовж неї).
- * Верх розчиняється в хмарі. Низ іде нижче за рівень землі: за межею прорисовки світу землі немає,
- * тож стовп сягає обрію. Поблизу завіса зникає, і далі працюють справжні краплі з RainRenderer.
- * Спалах блискавки підсвічує стовп.
+ * Завіси дощу, видно здалеку. Це "водоспад": світло-сірі й темно-сірі смуги, що переливаються
+ * й повільно течуть униз. Є лише під суперкоміркою (кілька вкладених оболонок, що заповнюють
+ * більшу частину низу хмари) і під шквальною лінією (суцільна стіна вздовж усієї лінії).
+ * Верх розчиняється в хмарі, низ іде нижче за землю, щоб сягати обрію. Поблизу завіса зникає.
  */
 final class RainShafts {
-    private static final int SEG = 22;       // сегментів по колу
-    private static final int MAXSHAFTS = 12;
+    private static final int SEG = 40;       // точок по колу оболонки
+    private static final int TIERS = 10;     // ярусів по висоті (для переливів)
+    private static final int MAXP = 256;     // точок контуру
+    private static final float WALL_STEP = 48.0f;
+
     private static VertexBuffer buffer;
 
-    private static final class Desc {
-        Storms.Cell cell;
-        float xs;
-        float zs;
-        float r;
-        float strength;
-        int seed;
-        boolean squall;
-        double dx;
-        double dz;
-        double dist;
-    }
+    // робочі масиви контуру
+    private static final float[] PX = new float[MAXP];   // відносно камери
+    private static final float[] PZ = new float[MAXP];
+    private static final float[] PK = new float[MAXP];   // стиснення до дальньої площини
+    private static final float[] PA = new float[MAXP];   // прозорість
+    private static final float[] PB = new float[MAXP];   // нижня межа
+    private static final float[] PP = new float[MAXP];   // фаза переливу
 
     private RainShafts() {}
 
@@ -55,119 +49,30 @@ final class RainShafts {
         return (x & 0xFFFFFF) / (float) 0xFFFFFF;
     }
 
+    /** Поблизу камери завіса зникає, щоб не закривати огляд. */
+    private static float near(float rx, float rz) {
+        float d = Mth.sqrt(rx * rx + rz * rz);
+        return Storms.smooth01((d - 40.0f) / 120.0f);
+    }
+
     static void render(Vec3 cam, float partial, float time, int cloudBase, int groundY,
                        Matrix4f mv, Matrix4f proj) {
         double ox = Wind.x(partial);
         double oz = Wind.z(partial);
+        float far = Projection.far(proj);
+        BufferBuilder bb = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+        int quads = 0;
 
-        List<Desc> list = new ArrayList<>();
         for (int i = 0; i < Storms.activeSize(); i++) {
             Storms.Cell c = Storms.active(i);
             float amp = c.amp(time);
             if (amp <= 0.25f) continue;
             float strength = Mth.clamp((amp - 0.2f) / 0.4f, 0.0f, 1.0f);
-            if (c.shafts) {
-                Desc d = new Desc();
-                d.cell = c;
-                d.xs = c.coreX(time);
-                d.zs = c.coreZ(time);
-                d.r = c.coreRadius(time);
-                d.strength = strength;
-                d.seed = c.id;
-                list.add(d);
+            if (c.sup) {
+                quads += shells(bb, c, strength, cam, ox, oz, time, cloudBase, groundY, far);
+            } else if (c.sq && c.stage >= 2) {
+                quads += wall(bb, c, strength, cam, ox, oz, time, cloudBase, groundY, far);
             }
-        }
-        for (Desc d : list) {
-            d.dx = d.xs + ox - cam.x;
-            d.dz = d.zs + oz - cam.z;
-            d.dist = Math.sqrt(d.dx * d.dx + d.dz * d.dz);
-        }
-        list.sort((a, b) -> Double.compare(a.dist, b.dist));
-        if (list.size() > MAXSHAFTS) list = list.subList(0, MAXSHAFTS);
-
-        float far = Projection.far(proj);
-        BufferBuilder bb = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
-        int quads = 0;
-
-        for (Desc d : list) {
-            Storms.Cell c = d.cell;
-            float coreR = d.r;
-            if (coreR < 12.0f) continue;
-            float dist = (float) d.dist;
-            if (dist - coreR > 12000.0f) continue;
-            double cdx = c.cx + ox - cam.x;
-            double cdz = c.cz + oz - cam.z;
-            float k = Projection.cellScale(far, (float) Math.sqrt(cdx * cdx + cdz * cdz), c);
-
-            float yTop = cloudBase - (c.sup ? 8.0f : 3.0f);
-            // за межею прорисовки землі немає: опускаємо низ так, щоб стовп сягав обрію
-            float yBot = Math.min(groundY, (float) cam.y - 0.25f * Math.max(0.0f, dist - 150.0f));
-            float hgt = yTop - yBot;
-            if (hgt < 10.0f) continue;
-
-            float baseA = 1.0f * d.strength;
-            float flash = c.flash;
-            float lit = 0.88f + 0.12f * flash;
-            int rr = Mth.clamp((int) (214.0f * (lit + 0.45f * flash)), 0, 255);
-            int gg = Mth.clamp((int) (217.0f * (lit + 0.45f * flash)), 0, 255);
-            int bl = Mth.clamp((int) (224.0f * (lit + 0.35f * flash)), 0, 255);
-
-            float rx = (float) d.dx;
-            float rz = (float) d.dz;
-            float ry = -(float) cam.y;
-            float yMid = yTop - Math.min(26.0f, hgt * 0.3f);
-
-            for (int j = 0; j < SEG; j++) {
-                float a0 = j * (Mth.TWO_PI / SEG);
-                float a1 = (j + 1) * (Mth.TWO_PI / SEG);
-                float n0 = 0.85f + 0.30f * CloudRenderer.noise3((float) Math.cos(a0) * 1.4f + d.seed * 0.37f,
-                        (float) Math.sin(a0) * 1.4f, time * 0.0006f, 77);
-                float n1 = 0.85f + 0.30f * CloudRenderer.noise3((float) Math.cos(a1) * 1.4f + d.seed * 0.37f,
-                        (float) Math.sin(a1) * 1.4f, time * 0.0006f, 77);
-                float x0 = (float) Math.cos(a0) * coreR * n0;
-                float z0 = (float) Math.sin(a0) * coreR * n0;
-                float x1 = (float) Math.cos(a1) * coreR * n1;
-                float z1 = (float) Math.sin(a1) * coreR * n1;
-
-                // стовп прямий: однакові верхній і нижній контури. Дві смуги на сегмент з різною прозорістю
-                for (int sub = 0; sub < 2; sub++) {
-                    float f0 = sub * 0.5f;
-                    float f1 = f0 + 0.5f;
-                    float streak = 0.90f + 0.10f * h(d.seed, j * 2 + sub, 5);
-                    float a = baseA * streak;
-                    float ax = Mth.lerp(f0, x0, x1);
-                    float az = Mth.lerp(f0, z0, z1);
-                    float bx = Mth.lerp(f1, x0, x1);
-                    float bz = Mth.lerp(f1, z0, z1);
-
-                    float fade0 = near(rx + ax, rz + az);
-                    float fade1 = near(rx + bx, rz + bz);
-                    int cTop = col(rr, gg, bl, 0.0f);
-                    int cMid0 = col(rr, gg, bl, a * fade0);
-                    int cMid1 = col(rr, gg, bl, a * fade1);
-                    int cBot0 = col(rr, gg, bl, a * fade0);
-                    int cBot1 = col(rr, gg, bl, a * fade1);
-
-                    // верхній ярус: від прозорого до щільного
-                    bb.addVertex((rx + ax) * k, (yTop + ry) * k, (rz + az) * k).setColor(cTop);
-                    bb.addVertex((rx + bx) * k, (yTop + ry) * k, (rz + bz) * k).setColor(cTop);
-                    bb.addVertex((rx + bx) * k, (yMid + ry) * k, (rz + bz) * k).setColor(cMid1);
-                    bb.addVertex((rx + ax) * k, (yMid + ry) * k, (rz + az) * k).setColor(cMid0);
-                    // нижній ярус
-                    bb.addVertex((rx + ax) * k, (yMid + ry) * k, (rz + az) * k).setColor(cMid0);
-                    bb.addVertex((rx + bx) * k, (yMid + ry) * k, (rz + bz) * k).setColor(cMid1);
-                    bb.addVertex((rx + bx) * k, (yBot + ry) * k, (rz + bz) * k).setColor(cBot1);
-                    bb.addVertex((rx + ax) * k, (yBot + ry) * k, (rz + az) * k).setColor(cBot0);
-                    quads += 2;
-                }
-            }
-        }
-        for (int i = 0; i < Storms.activeSize(); i++) {
-            Storms.Cell c = Storms.active(i);
-            if (!c.sq || c.stage < 2) continue;
-            float amp = c.amp(time);
-            if (amp <= 0.25f) continue;
-            quads += wall(bb, c, Mth.clamp((amp - 0.2f) / 0.4f, 0.0f, 1.0f), cam, ox, oz, time, cloudBase, groundY, far);
         }
         if (quads == 0) return;
         MeshData mesh = bb.build();
@@ -183,29 +88,59 @@ final class RainShafts {
         RenderSystem.depthMask(true);
     }
 
+    private static float groundFor(float cameraY, int groundY, float dist) {
+        return Math.min(groundY, cameraY - 0.25f * Math.max(0.0f, dist - 150.0f));
+    }
 
-    private static final float WALL_STEP = 48.0f;
+    /** Суперкомірка: вкладені оболонки завіси, разом вони заповнюють основну частину низу хмари. */
+    private static int shells(BufferBuilder bb, Storms.Cell c, float strength, Vec3 cam, double ox, double oz,
+                              float time, int cloudBase, int groundY, float far) {
+        float coreR = c.coreRadius(time);
+        if (coreR < 12.0f) return 0;
+        float cxr = (float) (c.coreX(time) + ox - cam.x);
+        float czr = (float) (c.coreZ(time) + oz - cam.z);
+        double cdx = c.cx + ox - cam.x;
+        double cdz = c.cz + oz - cam.z;
+        float k = Projection.cellScale(far, (float) Math.sqrt(cdx * cdx + cdz * cdz), c);
+        float yTop = cloudBase - c.drop() - 10.0f;
+        float[] fr = {1.0f, 0.64f, 0.32f};
+        int quads = 0;
+        for (int s = 0; s < fr.length; s++) {
+            for (int i = 0; i < SEG; i++) {
+                float a = i * (Mth.TWO_PI / SEG);
+                float ca = (float) Math.cos(a);
+                float sa = (float) Math.sin(a);
+                float n = 0.80f + 0.40f * CloudRenderer.noise3(ca * 1.3f + c.id * 0.37f + s * 3.0f, sa * 1.3f,
+                        time * 0.0003f, 77);
+                float rad = coreR * fr[s] * n;
+                float rx = cxr + ca * rad;
+                float rz = czr + sa * rad;
+                float d = Mth.sqrt(rx * rx + rz * rz);
+                PX[i] = rx;
+                PZ[i] = rz;
+                PK[i] = k;
+                PA[i] = 0.92f * strength * near(rx, rz) * (0.80f + 0.20f * h(c.id, i + s * 64, 5));
+                PB[i] = groundFor((float) cam.y, groundY, d);
+                PP[i] = h(c.id + s * 7, i, 9) * 1.5f;
+            }
+            quads += emit(bb, SEG, true, yTop, cam, time, c.flash);
+        }
+        return quads;
+    }
 
-    /** Суцільна стіна дощу вздовж усієї шквальної лінії: передня й задня грані без проміжків. */
+    /** Шквал: суцільна стіна вздовж усієї лінії, передня й задня грані без проміжків. */
     private static int wall(BufferBuilder bb, Storms.Cell c, float strength, Vec3 cam, double ox, double oz,
                             float time, int cloudBase, int groundY, float far) {
         float lh = c.lineHalf(time);
         float w = c.lineDepth(time);
-        float uMax = lh * 1.0f;
-        int n = Math.max(2, (int) Math.ceil(2.0f * uMax / WALL_STEP));
+        float uMax = lh;
+        int n = Math.min(MAXP - 1, Math.max(2, (int) Math.ceil(2.0f * uMax / WALL_STEP)));
         float step = 2.0f * uMax / n;
-        float yTop = cloudBase - 3.0f;
-        float ry = -(float) cam.y;
-        float flash = c.flash;
-        float lit = 0.88f + 0.12f * flash;
-        int rr = Mth.clamp((int) (214.0f * (lit + 0.45f * flash)), 0, 255);
-        int gg = Mth.clamp((int) (217.0f * (lit + 0.45f * flash)), 0, 255);
-        int bl = Mth.clamp((int) (224.0f * (lit + 0.35f * flash)), 0, 255);
-        int quads = 0;
+        float yTop = cloudBase - c.drop() - 8.0f;
         float[] vf = {-0.05f * w, -0.85f * w};
+        int quads = 0;
 
         for (int face = 0; face < 2; face++) {
-            float px0 = 0, pz0 = 0, pa0 = 0, pk0 = 1, pyb0 = 0;
             for (int i = 0; i <= n; i++) {
                 float u = -uMax + i * step;
                 float mu = 1.0f - Storms.smooth01((Math.abs(u) - lh * 0.72f) / (lh * 0.30f));
@@ -215,43 +150,71 @@ final class RainShafts {
                 float rx = (float) (xs + ox - cam.x);
                 float rz = (float) (zs + oz - cam.z);
                 float d = Mth.sqrt(rx * rx + rz * rz);
-                float k = Projection.remapScale(far, d);
-                float streak = 0.88f + 0.12f * h(c.id, i, 41 + face);
-                float a = 0.97f * strength * mu * streak * Storms.smooth01((d - 50.0f) / 160.0f);
-                float yBot = Math.min(groundY, (float) cam.y - 0.25f * Math.max(0.0f, d - 150.0f));
-                if (i > 0 && (a > 0.004f || pa0 > 0.004f) && yTop - yBot > 10.0f) {
-                    float yMidP = yTop - Math.min(26.0f, (yTop - pyb0) * 0.3f);
-                    float yMid = yTop - Math.min(26.0f, (yTop - yBot) * 0.3f);
-                    int cT = col(rr, gg, bl, 0.0f);
-                    int cA = col(rr, gg, bl, pa0);
-                    int cB = col(rr, gg, bl, a);
-                    bb.addVertex(px0 * pk0, (yTop + ry) * pk0, pz0 * pk0).setColor(cT);
-                    bb.addVertex(rx * k, (yTop + ry) * k, rz * k).setColor(cT);
-                    bb.addVertex(rx * k, (yMid + ry) * k, rz * k).setColor(cB);
-                    bb.addVertex(px0 * pk0, (yMidP + ry) * pk0, pz0 * pk0).setColor(cA);
-                    bb.addVertex(px0 * pk0, (yMidP + ry) * pk0, pz0 * pk0).setColor(cA);
-                    bb.addVertex(rx * k, (yMid + ry) * k, rz * k).setColor(cB);
-                    bb.addVertex(rx * k, (yBot + ry) * k, rz * k).setColor(cB);
-                    bb.addVertex(px0 * pk0, (pyb0 + ry) * pk0, pz0 * pk0).setColor(cA);
-                    quads += 2;
-                }
-                px0 = rx;
-                pz0 = rz;
-                pa0 = a;
-                pk0 = k;
-                pyb0 = yBot;
+                PX[i] = rx;
+                PZ[i] = rz;
+                PK[i] = Projection.remapScale(far, d);
+                PA[i] = 0.97f * strength * mu * (0.88f + 0.12f * h(c.id, i, 41 + face))
+                        * Storms.smooth01((d - 50.0f) / 160.0f);
+                PB[i] = groundFor((float) cam.y, groundY, d);
+                PP[i] = h(c.id + face * 13, i, 11) * 1.5f;
+            }
+            quads += emit(bb, n + 1, false, yTop, cam, time, c.flash);
+        }
+        return quads;
+    }
+
+    /**
+     * Смуга завіси по контуру PX/PZ: ярус за ярусом, колір переливається від світло-сірого до
+     * темно-сірого й зсувається вниз із часом, а фаза в кожній колонці своя.
+     */
+    private static int emit(BufferBuilder bb, int n, boolean closed, float yTop, Vec3 cam, float time, float flash) {
+        float ry = -(float) cam.y;
+        float avgBot = 0.0f;
+        for (int i = 0; i < n; i++) avgBot += PB[i];
+        avgBot /= n;
+        float hgt = yTop - avgBot;
+        if (hgt < 10.0f) return 0;
+        float period = Math.max(90.0f, 2.5f * hgt / TIERS);
+        float inv = 1.0f / period;
+        float fall = time * 0.0065f;
+        int segs = closed ? n : n - 1;
+        int quads = 0;
+
+        for (int i = 0; i < segs; i++) {
+            int j = closed ? (i + 1) % n : i + 1;
+            if (PA[i] < 0.004f && PA[j] < 0.004f) continue;
+            for (int t = 0; t < TIERS; t++) {
+                float f0 = (float) t / TIERS;
+                float f1 = (float) (t + 1) / TIERS;
+                float yi0 = yTop + (PB[i] - yTop) * f0;
+                float yi1 = yTop + (PB[i] - yTop) * f1;
+                float yj0 = yTop + (PB[j] - yTop) * f0;
+                float yj1 = yTop + (PB[j] - yTop) * f1;
+                float ai0 = t == 0 ? 0.0f : PA[i];
+                float aj0 = t == 0 ? 0.0f : PA[j];
+                int ci0 = col(yi0, PP[i], inv, fall, flash, ai0);
+                int cj0 = col(yj0, PP[j], inv, fall, flash, aj0);
+                int ci1 = col(yi1, PP[i], inv, fall, flash, PA[i]);
+                int cj1 = col(yj1, PP[j], inv, fall, flash, PA[j]);
+                bb.addVertex(PX[i] * PK[i], (yi0 + ry) * PK[i], PZ[i] * PK[i]).setColor(ci0);
+                bb.addVertex(PX[j] * PK[j], (yj0 + ry) * PK[j], PZ[j] * PK[j]).setColor(cj0);
+                bb.addVertex(PX[j] * PK[j], (yj1 + ry) * PK[j], PZ[j] * PK[j]).setColor(cj1);
+                bb.addVertex(PX[i] * PK[i], (yi1 + ry) * PK[i], PZ[i] * PK[i]).setColor(ci1);
+                quads++;
             }
         }
         return quads;
     }
 
-    /** Поблизу камери завіса зникає: там справжні краплі. dx, dz: відстань від камери до точки. */
-    private static float near(float dx, float dz) {
-        float d = Mth.sqrt(dx * dx + dz * dz);
-        return Storms.smooth01((d - 40.0f) / 120.0f);
-    }
-
-    private static int col(int r, int g, int b, float alpha) {
+    private static int col(float y, float phase, float inv, float fall, float flash, float alpha) {
+        // фаза зростає з часом, тож візерунок зсувається вниз
+        float ph = (y * inv + fall + phase) * Mth.TWO_PI;
+        float m = 0.5f + 0.34f * (float) Math.sin(ph) + 0.16f * (float) Math.sin(ph * 2.3f + 1.7f);
+        m = Mth.clamp(m, 0.0f, 1.0f);
+        float fl = 1.0f + 0.45f * flash;
+        int r = Mth.clamp((int) ((108.0f + 108.0f * m) * fl), 0, 255);
+        int g = Mth.clamp((int) ((111.0f + 108.0f * m) * fl), 0, 255);
+        int b = Mth.clamp((int) ((120.0f + 106.0f * m) * fl), 0, 255);
         int a = Mth.clamp((int) (alpha * 255.0f), 0, 255);
         return (a << 24) | (r << 16) | (g << 8) | b;
     }

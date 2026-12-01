@@ -70,13 +70,16 @@ final class SquallRenderer {
         float nA = CloudRenderer.noise3(u * 0.010f + off, 1.3f, time * 0.0006f, 120);
         float nB = CloudRenderer.noise3(u * 0.022f + off, 5.1f, time * 0.0010f, 121);
         float wl = w * (0.35f + 0.65f * tp);
+        float gr = 0.30f + 0.70f * c.grow(time);   // хмара росте й товщає, а не просто проявляється
         float bow = c.bow(u, lh);
 
         for (int i = 0; i < M; i++) {
             float f = (float) i / (M - 1);
             float nC = CloudRenderer.noise3(u * 0.012f + off, f * 3.0f, time * 0.0005f, 122);
-            float yb = Mth.lerp(Storms.smooth01(f), -9.0f, 5.0f) * tp + (nC - 0.5f) * 5.0f * tp;
-            float thick = (14.0f + 62.0f * (float) Math.pow(Storms.smooth01(f * 1.1f), 0.8)) * tp * (0.75f + 0.5f * nB)
+            float nD = CloudRenderer.noise3(u * 0.05f + off, f * 5.0f + 9.0f, time * 0.0007f, 123);
+            float yb = Mth.lerp(Storms.smooth01(f), -11.0f, 5.0f) * tp + (nC - 0.5f) * 9.0f * tp
+                    + (nD - 0.5f) * 5.0f * tp * (1.0f - f);
+            float thick = (14.0f + 62.0f * (float) Math.pow(Storms.smooth01(f * 1.1f), 0.8)) * tp * (0.75f + 0.5f * nB) * gr
                     + 2.0f * (1.0f - tp);
             float roll = f < 0.2f ? 5.0f * (nA - 0.5f) * (1.0f - f / 0.2f) * tp : 0.0f;
             FB[i] = f;
@@ -166,7 +169,7 @@ final class SquallRenderer {
             maxAmp = Math.max(maxAmp, c.amp(time));
 
             float bx = (float) (c.cx + ox - cam.x);
-            float by = (float) (cloudBase - cam.y);
+            float by = (float) (cloudBase - c.drop() - cam.y);
             float bz = (float) (c.cz + oz - cam.z);
             for (int k = 0; k < NU; k++) {
                 for (int p = 0; p < K; p++) {
@@ -191,7 +194,7 @@ final class SquallRenderer {
         }
         float glow = 1.0f + 1.0f * maxFlash;
         RenderSystem.setShaderColor(Math.min(1.7f, sr * glow), Math.min(1.7f, sg * glow),
-                Math.min(1.7f, sb * glow), Math.min(1.0f, maxAmp * 4.0f));
+                Math.min(1.7f, sb * glow), Mth.clamp(maxAmp * 1.8f, 0.0f, 1.0f));
         buffer.bind();
         buffer.upload(mesh);
         buffer.drawWithShader(mv, proj, RenderSystem.getShader());
@@ -245,7 +248,8 @@ final class SquallRenderer {
                 }
                 float dot = nv * (c.nx * LX + c.nz * LZ) + ny * LY;
                 float light = Mth.clamp(0.5f + 0.5f * dot, 0.0f, 1.0f);
-                float lump = 0.86f + 0.28f * CloudRenderer.noise3(u * 0.03f, p * 0.9f, time * 0.001f, 140);
+                float lump = 0.78f + 0.40f * CloudRenderer.noise3(u * 0.03f, p * 0.9f, time * 0.0004f, 140)
+                        + 0.10f * (CloudRenderer.noise3(u * 0.09f, p * 1.7f, time * 0.0005f, 141) - 0.5f);
 
                 float tone;
                 if (p < M) {

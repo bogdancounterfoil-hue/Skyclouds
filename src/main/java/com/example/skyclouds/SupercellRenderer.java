@@ -24,8 +24,8 @@ import java.util.List;
  * звичайні хмари, щоб суперкомірка виділялася.
  */
 final class SupercellRenderer {
-    static final float TOWER = 180.0f;   // висота башти при повному розвитку, блоків
-    private static final int NR = 34;    // кільця по висоті
+    static final float TOWER = 300.0f;   // висота башти при повному розвитку, блоків
+    private static final int NR = 56;    // кільця по висоті
     private static final int NA = 72;    // сегменти по колу
     private static final int REBUILD = 8;
     private static final int MAX = 3;
@@ -201,7 +201,7 @@ final class SupercellRenderer {
                     Math.min(1.7f, shadeB * glow), Math.min(1.0f, amp * 4.0f));
             Matrix4f mv = new Matrix4f(modelView);
             mv.scale(k, k, k);
-            mv.translate((float) dx, (float) (cloudBase - cam.y), (float) dz);
+            mv.translate((float) dx, (float) (cloudBase - c.drop() - cam.y), (float) dz);
             slot.buffer.bind();
             slot.buffer.drawWithShader(mv, projection, RenderSystem.getShader());
             VertexBuffer.unbind();
@@ -268,6 +268,23 @@ final class SupercellRenderer {
                 py[idx] = pr[1] * H;
                 pz[idx] = rr * sa + wdz * tilt;
 
+                // низ не диск: звисаючі "мішки" (мамматуси), радіальні смуги і опущена стіна-хмара
+                float baseW = 1.0f - Storms.smooth01(s / 0.24f);
+                float pouch = 0.0f;
+                if (baseW > 0.0f) {
+                    float lx = px[idx];
+                    float lz = pz[idx];
+                    float pn = CloudRenderer.noise3(lx * 0.012f + seed * 3.1f, lz * 0.012f, time * 0.00018f, 95);
+                    float pn2 = CloudRenderer.noise3(lx * 0.031f, lz * 0.031f + seed, time * 0.0003f, 96);
+                    pouch = Storms.smooth01((pn - 0.48f) / 0.28f);
+                    float wcx = (float) Math.cos(c.ph2) * 0.35f * R;
+                    float wcz = (float) Math.sin(c.ph2) * 0.35f * R;
+                    float wd = ((lx - wcx) * (lx - wcx) + (lz - wcz) * (lz - wcz)) / (0.22f * R * 0.22f * R);
+                    float wallDip = 70.0f * (float) Math.exp(-wd) * (0.4f + 0.6f * c.grow(time));
+                    py[idx] -= baseW * ((pouch * 42.0f + pn2 * 14.0f) * (0.3f + 0.7f * c.grow(time)) + wallDip);
+                    pouch = Mth.clamp(pouch + wallDip / 90.0f, 0.0f, 1.0f) * baseW;
+                }
+
                 // світло: напрямок нормалі до сонця, опуклості світліші, западини темніші
                 float dot = nr * ca * LX + ny * LY + nr * sa * LZ;
                 float light = Mth.clamp(0.5f + 0.5f * dot, 0.0f, 1.0f);
@@ -275,6 +292,7 @@ final class SupercellRenderer {
                 float tone = (0.42f + 0.40f * light) * lump + 0.10f * yf;
                 // низ і "стіна" темні, верх башти й ковадла світліші, але все темніше за звичайні хмари
                 if (yf < 0.12f) tone *= 0.82f;
+                tone *= 1.0f - 0.30f * pouch + 0.05f * (float) Math.sin(ang * 11.0f + s * 9.0f);
                 col[idx] = CloudRenderer.color(Mth.clamp(tone, 0.12f, 0.92f), 1.0f);
             }
         }

@@ -50,6 +50,7 @@ public final class VortexCommand {
                                         .then(Commands.literal("severe").executes(ctx -> summonSquall(3))))
                                 .then(Commands.literal("tornado").executes(ctx -> notReady("торнадо"))))
                         .then(Commands.literal("kill").executes(ctx -> kill()))
+                        .then(Commands.literal("debug").executes(ctx -> debug()))
                         .then(Commands.literal("wind")
                                 .executes(ctx -> windInfo())
                                 .then(Commands.literal("auto").executes(ctx -> windAuto()))
@@ -81,10 +82,10 @@ public final class VortexCommand {
         long gameTime = mc.level.getGameTime();
         // суперкомірка формується попереду, метрів за 650 за напрямком погляду, і дрейфує за вітром
         double yaw = Math.toRadians(player.getYRot());
-        double sx = player.getX() - Math.sin(yaw) * 650.0;
-        double sz = player.getZ() + Math.cos(yaw) * 650.0;
+        double sx = player.getX() - Math.sin(yaw) * 1500.0;
+        double sz = player.getZ() + Math.cos(yaw) * 1500.0;
         Storms.summonSupercell(sx, sz, Wind.x(0.0f), Wind.z(0.0f), gameTime);
-        say("Суперкомірка починає формуватися попереду, десь за 650 блоків. Вона росте з наявних хмар близько 2-3 хвилин "
+        say("Суперкомірка починає формуватися попереду, десь за 1500 блоків. Вона росте з наявних хмар близько 4 хвилин "
                 + "і живе приблизно 15 хвилин. Щоб вона швидше дійшла до вас, задайте вітер: /vortex wind 8");
         return 1;
     }
@@ -109,16 +110,25 @@ public final class VortexCommand {
             nx = -Math.sin(yaw);
             nz = Math.cos(yaw);
         }
-        // фронт стартує блоків за 500 від гравця проти вітру
-        double sx = player.getX() - nx * 500.0;
-        double sz = player.getZ() - nz * 500.0;
+        // фронт стартує блоків за 1500 від гравця проти вітру
+        double sx = player.getX() - nx * 1500.0;
+        double sz = player.getZ() - nz * 1500.0;
         Storms.summonSquall(stage, sx, sz, Wind.x(0.0f), Wind.z(0.0f), nx, nz, gameTime);
 
         String what = stage == 1 ? "1: хмарна лінія без дощу"
                 : (stage == 2 ? "2: шквал із дощем і блискавками"
                 : "3: сильний шквал, зриває листя з дерев");
-        say("Шквальна лінія, стадія " + what + ". Вона формується блоків за 500 і повільно йде на вас; стадія триває кілька хвилин."
+        say("Шквальна лінія, стадія " + what + ". Вона формується з хмар десь за 1500 блоків і повільно йде на вас; на дорогу піде кілька хвилин."
                 + (raised ? " Вітер був слабкий, тому я виставив 8 блоків/с (повернути: /vortex wind auto)." : ""));
+        return 1;
+    }
+
+    private static int debug() {
+        float k = Projection.scaleFor(CloudRenderer.debugFar, CloudRenderer.debugFarExtent);
+        say(String.format(Locale.ROOT,
+                "Дальня площина: %.0f. Шар поблизу: %s, дальній: %s (стиснення x%.2f), горизонт: %s. Дальність: %d, горизонт: %d.",
+                CloudRenderer.debugFar, CloudRenderer.debugNear ? "є" : "немає", CloudRenderer.debugFarLayer ? "є" : "немає",
+                k, CloudRenderer.debugHorizon ? "є" : "немає", CloudConfig.FAR_DISTANCE.get(), CloudConfig.HORIZON_DISTANCE.get()));
         return 1;
     }
 

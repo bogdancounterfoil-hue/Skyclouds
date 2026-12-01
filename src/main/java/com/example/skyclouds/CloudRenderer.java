@@ -40,14 +40,20 @@ public final class CloudRenderer {
     private static final float LZ = 0.262f;
 
     // детальний шар біля гравця: вузли через 4 блоки, оновлюється кожні 6 тіків
-    private static final Layer NEAR = new Layer(4, 4, 6, false);
+    private static final Layer NEAR = new Layer(4, 4, 10, false);
     // далекий шар до обрію: вузли через 16 блоків, оновлюється кожні 80 тіків
-    private static final Layer FAR = new Layer(24, 2, 120, true);
+    private static final Layer FAR = new Layer(24, 2, 160, true);
 
     // чи потрібен верх хмар (камера вище за шар); рахується в onRenderStage
     private static boolean wantTop;
 
     private CloudRenderer() {}
+
+    static float debugFar;
+    static float debugFarExtent;
+    static boolean debugNear;
+    static boolean debugFarLayer;
+    static boolean debugHorizon;
 
     @SubscribeEvent
     public static void onRenderStage(RenderLevelStageEvent event) {
@@ -128,6 +134,11 @@ public final class CloudRenderer {
 
         Matrix4f modelView = event.getModelViewMatrix();
         Matrix4f projection = event.getProjectionMatrix();
+        debugFar = Projection.far(projection);
+        debugNear = NEAR.has;
+        debugFarLayer = FAR.has;
+        debugHorizon = HorizonRenderer.has();
+        debugFarExtent = FAR.extent;
 
         // найдальші хмари: без запису глибини, щоб не перекривали ближчі шари
         RenderSystem.depthMask(false);
@@ -360,21 +371,21 @@ public final class CloudRenderer {
                     float dk = 1.0f;
                     float bs = 0.93f;
                     if (t > 0.0f) {
-                        float puff = noise3(x * pf, z * pf, time * 0.0022f, 5);
+                        float puff = noise3(x * pf, z * pf, time * 0.0004f, 5);
                         // м'які краї, пагорби зверху; у шторму хмари вищі й темніші
                         hf = MAX_H * (1.0f + 0.6f * s) * Storms.smooth01(t) * (0.7f + 0.6f * puff);
                         // далекі хмари вищі: здалеку видно башти, а не плаский настил
-                        hf *= 1.0f + 1.6f * Mth.clamp(dist * cell / 1200.0f, 0.0f, 1.0f);
+                        hf *= 1.0f + 7.0f * Storms.smooth01((dist * cell - 300.0f) / 1500.0f);
                         // рвані верхівки: дрібний шум розбиває гладку поверхню ("мильність")
                         if (cell <= 4) {
-                            float rag = noise3(x * 0.085f, z * 0.085f, time * 0.003f, 21);
+                            float rag = noise3((x * 0.8480f - z * 0.5299f) * 0.085f, (x * 0.5299f + z * 0.8480f) * 0.085f, time * 0.0006f, 21);
                             hf *= 0.78f + 0.44f * rag;
                         } else {
-                            float rag = noise3(x * 0.012f, z * 0.012f, time * 0.0015f, 22);
+                            float rag = noise3(x * 0.012f, z * 0.012f, time * 0.0003f, 22);
                             hf *= 0.75f + 0.5f * rag;
                         }
 
-                        float m = noise3(x * 0.007f, z * 0.007f, time * 0.0005f, 13);
+                        float m = noise3(x * 0.007f, z * 0.007f, time * 0.00015f, 13);
                         float mood = Mth.clamp((m - 0.5f) * 1.8f + 0.5f, 0.0f, 1.0f);
                         float thick = Mth.clamp(hf / MAX_H, 0.0f, 1.0f);
                         dk = (1.0f - 0.12f * mood) * (1.0f - 0.20f * s) * (0.90f + 0.18f * puff);
@@ -550,20 +561,24 @@ public final class CloudRenderer {
         float wz = Storms.warpZ;
 
         float minWave = 3.0f * cell;
-        float sum = noise3(wx * 0.01175f, wz * 0.01175f, time * 0.0008f, 1) * 0.50f;
+        float sum = noise3(wx * 0.01175f, wz * 0.01175f, time * 0.00025f, 1) * 0.50f;
         float weight = 0.50f;
         if (minWave <= 33.0f) {
-            sum += noise3(wx * 0.03f, wz * 0.03f, time * 0.0014f, 2) * 0.26f;
+            float x2 = wx * 0.8480f - wz * 0.5299f;
+            float z2 = wx * 0.5299f + wz * 0.8480f;
+            sum += noise3(x2 * 0.03f, z2 * 0.03f, time * 0.00035f, 2) * 0.26f;
             weight += 0.26f;
         }
         if (minWave <= 14.0f) {
-            sum += noise3(wx * 0.07f, wz * 0.07f, time * 0.0025f, 3) * 0.16f;
-            weight += 0.16f;
+            float x3 = wx * 0.4384f - wz * 0.8988f;
+            float z3 = wx * 0.8988f + wz * 0.4384f;
+            sum += noise3(x3 * 0.07f, z3 * 0.07f, time * 0.0005f, 3) * 0.13f;
+            weight += 0.13f;
         }
         float raw = sum / weight;
         float d = Mth.clamp((raw - 0.5f) * 1.6f + 0.5f, 0.0f, 1.0f);
 
-        float life = noise3(wx * 0.004f, wz * 0.004f, time * 0.0004f, 11);
+        float life = noise3(wx * 0.004f, wz * 0.004f, time * 0.00015f, 11);
         return Mth.clamp(d + (life - 0.5f) * 0.5f + storm * 0.55f, 0.0f, 1.0f);
     }
 }

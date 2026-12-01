@@ -146,7 +146,7 @@ final class Lightning {
 
         float R = c.curRadius(time);
         boolean toGround = next() < 0.4f;
-        float groundY = 45.0f - cloudBase;      // низ розряду відносно низу хмар
+        float groundY = 45.0f - cloudBase + c.drop();      // низ розряду відносно низу хмар
 
         if (c.sq) {
             float lh = c.lineHalf(time);
@@ -308,7 +308,7 @@ final class Lightning {
             float k;
             if (c.sq && b.n > 0) {
                 float sx = (float) bx + b.seg[0];
-                float sy = cloudBase - (float) cam.y + b.seg[1];
+                float sy = cloudBase - c.drop() - (float) cam.y + b.seg[1];
                 float sz = (float) bz + b.seg[2];
                 k = Projection.remapScale(far, Mth.sqrt(sx * sx + sy * sy + sz * sz));
             } else {
@@ -319,7 +319,7 @@ final class Lightning {
             int glowA = (int) (70.0f * fl);
             int coreC = (coreA << 24) | (236 << 16) | (240 << 8) | 255;
             int glowC = (glowA << 24) | (160 << 16) | (180 << 8) | 255;
-            float by = cloudBase - (float) cam.y;
+            float by = cloudBase - c.drop() - (float) cam.y;
 
             for (int i = 0; i < b.n; i++) {
                 int o = i * 6;

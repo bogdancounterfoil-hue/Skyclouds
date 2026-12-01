@@ -9,6 +9,8 @@ import com.mojang.blaze3d.vertex.VertexBuffer;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.world.level.block.IronBarsBlock;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
@@ -140,6 +142,8 @@ public final class SquallDamage {
             if (probe <= 0.0f) return;
         }
 
+        breakGlass(mc, level, px, mc.player.getY(), pz, ox, oz, time);
+
         int removed = 0;
         for (int s = 0; s < SAMPLES && removed < MAX_REMOVE; s++) {
             double ang = Math.random() * 6.2831853;
@@ -174,6 +178,44 @@ public final class SquallDamage {
         }
     }
 
+    private static boolean isPane(BlockState s) {
+        return s.getBlock() instanceof IronBarsBlock && !s.is(Blocks.IRON_BARS);
+    }
+
+    private static boolean isGlass(BlockState s) {
+        return isPane(s) || s.is(BlockTags.IMPERMEABLE);
+    }
+
+    /** Стадія 3: вітер вибиває скло. Панелі слабші й б'ються часто, суцільні блоки скла рідше. */
+    private static void breakGlass(Minecraft mc, ClientLevel level, double px, double py, double pz,
+                                   double ox, double oz, float time) {
+        int broken = 0;
+        for (int s = 0; s < 160 && broken < 3; s++) {
+            double ang = Math.random() * 6.2831853;
+            double rad = Math.sqrt(Math.random()) * 40.0;
+            int bx = Mth.floor(px + Math.cos(ang) * rad);
+            int bz = Mth.floor(pz + Math.sin(ang) * rad);
+            int by = Mth.floor(py - 8.0 + Math.random() * 24.0);
+            BlockPos pos = new BlockPos(bx, by, bz);
+            if (!level.hasChunkAt(pos)) continue;
+            BlockState st = level.getBlockState(pos);
+            boolean pane = isPane(st);
+            if (!pane && !st.is(BlockTags.IMPERMEABLE)) continue;
+            float dmg = Storms.squallDamage((float) (bx - ox), (float) (bz - oz), time);
+            if (dmg < 0.15f) continue;
+            if (Math.random() > dmg * (pane ? 0.55 : 0.10)) continue;
+            level.levelEvent(2001, pos, Block.getId(st));
+            level.setBlock(pos, Blocks.AIR.defaultBlockState(), 18);
+            if (GONE_SET.add(pos.asLong())) {
+                GONE.add(pos.asLong());
+                if (GONE.size() > GONE_MAX) {
+                    GONE_SET.remove(GONE.remove(0));
+                }
+            }
+            broken++;
+        }
+    }
+
     /** Повторно прибирає листя, яке вже було зірване (чанки могли завантажитися заново). */
     private static void reapply(ClientLevel level) {
         int n = GONE.size();
@@ -182,7 +224,8 @@ public final class SquallDamage {
             if (goneCursor >= n) goneCursor = 0;
             BlockPos pos = BlockPos.of(GONE.get(goneCursor++));
             if (!level.hasChunkAt(pos)) continue;
-            if (level.getBlockState(pos).is(BlockTags.LEAVES)) {
+            BlockState st = level.getBlockState(pos);
+            if (st.is(BlockTags.LEAVES) || isGlass(st)) {
                 level.setBlock(pos, Blocks.AIR.defaultBlockState(), 18);
             }
         }

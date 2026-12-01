@@ -254,15 +254,20 @@ public final class Storms {
 
         /** Центр зони дощу. У суперкомірки він зміщений убік від центру. */
         float coreX(float time) {
-            return sup ? cx + (float) Math.cos(ph1) * 0.38f * curRadius(time) : cx;
+            return sup ? cx + (float) Math.cos(ph1) * 0.22f * curRadius(time) : cx;
         }
 
         float coreZ(float time) {
-            return sup ? cz + (float) Math.sin(ph1) * 0.38f * curRadius(time) : cz;
+            return sup ? cz + (float) Math.sin(ph1) * 0.22f * curRadius(time) : cz;
         }
 
         float coreRadius(float time) {
-            return curRadius(time) * (sup ? 0.30f : 0.35f);
+            return curRadius(time) * (sup ? 0.55f : 0.35f);
+        }
+
+        /** На скільки блоків низ цієї хмари нижче за звичайні хмари. */
+        float drop() {
+            return sup ? 34.0f : (sq ? 14.0f : 0.0f);
         }
 
         /** Сила дощу цієї клітини: у суперкомірки тільки в зоні опадів, у решти як інтенсивність. */
@@ -346,7 +351,7 @@ public final class Storms {
         float ph2 = (float) (Math.random() * 6.2832);
         lastSeen = -1.0f;
         SUMMONED.add(new Cell(nextId++, (float) (worldX - windX), (float) (worldZ - windZ), (float) gameTime,
-                440.0f, 3000.0f, 14000.0f, 3000.0f, ph1, ph2, false, true, 0.16f));
+                950.0f, 4800.0f, 16000.0f, 3000.0f, ph1, ph2, false, true, 0.16f));
         dirty = true;
     }
 
@@ -362,7 +367,7 @@ public final class Storms {
         float rate = stage <= 1 ? 0.0f : (stage == 2 ? 0.10f : 0.16f);
         float hold = stage <= 1 ? 14000.0f : (stage == 2 ? 22000.0f : 26000.0f);
         Cell c = new Cell(nextId++, (float) (worldX - windX), (float) (worldZ - windZ), (float) gameTime,
-                2000.0f, 2400.0f, hold, 3000.0f, 0.0f, 0.0f, false, false, rate);
+                2000.0f, 3600.0f, hold, 3000.0f, 0.0f, 0.0f, false, false, rate);
         c.sq = true;
         c.stage = stage;
         double len = Math.sqrt(nx * nx + nz * nz);
