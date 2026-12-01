@@ -9,6 +9,9 @@ import com.mojang.blaze3d.vertex.VertexBuffer;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.renderer.GameRenderer;
+import net.minecraft.client.renderer.texture.TextureAtlas;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.core.BlockPos;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.util.Mth;
@@ -21,6 +24,9 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import org.joml.Matrix4f;
+
+import java.util.ArrayList;
+import java.util.HashSet;
 
 /**
  * Руйнування від сильного шквалу (стадія 3): вітер зриває листя з дерев біля гравця.
@@ -53,6 +59,14 @@ public final class SquallDamage {
     private static final int[] AGE = new int[MAX];
     private static final int[] LIFE = new int[MAX];
     private static final int[] COLOR = new int[MAX];
+    private static final TextureAtlasSprite[] SPRITE = new TextureAtlasSprite[MAX];
+
+    // зірване листя пам'ятаємо: після перезаходу сервер надсилає чанки знову, і ми знову його прибираємо
+    private static final ArrayList<Long> GONE = new ArrayList<>();
+    private static final HashSet<Long> GONE_SET = new HashSet<>();
+    private static final int GONE_MAX = 60000;
+    private static int goneCursor;
+    private static long lastTime = -1L;
     private static int count;
     private static VertexBuffer buffer;
 
@@ -78,6 +92,15 @@ public final class SquallDamage {
         Minecraft mc = Minecraft.getInstance();
         ClientLevel level = mc.level;
         if (level == null || mc.player == null || mc.isPaused()) return;
+
+        long now = level.getGameTime();
+        if (lastTime >= 0L && now < lastTime - 100L) {
+            GONE.clear();
+            GONE_SET.clear();
+            goneCursor = 0;
+        }
+        lastTime = now;
+        reapply(level);
 
         // рух кубиків, що вже летять
         double wlx = Wind.localX();
@@ -137,13 +160,36 @@ public final class SquallDamage {
             if (!state.is(BlockTags.LEAVES)) continue;
 
             // 18 = оновити клієнта без реакції сусідів: зміна лише локальна
+            TextureAtlasSprite sprite = mc.getBlockRenderer().getBlockModelShaper().getParticleIcon(state);
+            int tint = mc.getBlockColors().getColor(state, level, pos, 0);
             level.setBlock(pos, Blocks.AIR.defaultBlockState(), 18);
-            spawn(bx + 0.5f, by + 0.5f, bz + 0.5f, dmg, wlx, wlz);
+            if (GONE_SET.add(pos.asLong())) {
+                GONE.add(pos.asLong());
+                if (GONE.size() > GONE_MAX) {
+                    GONE_SET.remove(GONE.remove(0));
+                }
+            }
+            spawn(bx + 0.5f, by + 0.5f, bz + 0.5f, dmg, wlx, wlz, sprite, tint);
             removed++;
         }
     }
 
-    private static void spawn(float x, float y, float z, float dmg, double wlx, double wlz) {
+    /** Повторно прибирає листя, яке вже було зірване (чанки могли завантажитися заново). */
+    private static void reapply(ClientLevel level) {
+        int n = GONE.size();
+        if (n == 0) return;
+        for (int k = 0; k < 48; k++) {
+            if (goneCursor >= n) goneCursor = 0;
+            BlockPos pos = BlockPos.of(GONE.get(goneCursor++));
+            if (!level.hasChunkAt(pos)) continue;
+            if (level.getBlockState(pos).is(BlockTags.LEAVES)) {
+                level.setBlock(pos, Blocks.AIR.defaultBlockState(), 18);
+            }
+        }
+    }
+
+    private static void spawn(float x, float y, float z, float dmg, double wlx, double wlz,
+                              TextureAtlasSprite sprite, int tint) {
         if (count >= MAX) remove(0);
         int i = count++;
         X[i] = PX[i] = x;
@@ -158,10 +204,8 @@ public final class SquallDamage {
         SIZE[i] = 0.30f + (float) Math.random() * 0.20f;
         AGE[i] = 0;
         LIFE[i] = 50 + (int) (Math.random() * 60);
-        int r = 44 + (int) (Math.random() * 40);
-        int g = 108 + (int) (Math.random() * 52);
-        int b = 28 + (int) (Math.random() * 28);
-        COLOR[i] = (r << 16) | (g << 8) | b;
+        SPRITE[i] = sprite;
+        COLOR[i] = tint == -1 ? 0x5C9A3A : (tint & 0xFFFFFF);
     }
 
     private static void remove(int i) {
@@ -183,6 +227,7 @@ public final class SquallDamage {
             AGE[i] = AGE[last];
             LIFE[i] = LIFE[last];
             COLOR[i] = COLOR[last];
+            SPRITE[i] = SPRITE[last];
         }
         count--;
     }
@@ -190,14 +235,15 @@ public final class SquallDamage {
     /** Малює кубики, що летять. Позиції відносно камери, між тіками інтерполюються. */
     static void render(Vec3 cam, float partial, Matrix4f mv, Matrix4f proj) {
         if (count == 0) return;
-        BufferBuilder bb = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+        BufferBuilder bb = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);
         for (int i = 0; i < count; i++) {
+            if (SPRITE[i] == null) continue;
             float x = Mth.lerp(partial, PX[i], X[i]) - (float) cam.x;
             float y = Mth.lerp(partial, PY[i], Y[i]) - (float) cam.y;
             float z = Mth.lerp(partial, PZ[i], Z[i]) - (float) cam.z;
             float fade = Mth.clamp((LIFE[i] - AGE[i]) / 12.0f, 0.0f, 1.0f);
             float s = SIZE[i] * (0.4f + 0.6f * fade);
-            cube(bb, x, y, z, s, YAW[i] + SPIN[i] * partial, PITCH[i] + SPIN[i] * 0.7f * partial, COLOR[i]);
+            cube(bb, x, y, z, s, YAW[i] + SPIN[i] * partial, PITCH[i] + SPIN[i] * 0.7f * partial, COLOR[i], SPRITE[i]);
         }
         MeshData mesh = bb.build();
         if (mesh == null) return;
@@ -205,10 +251,13 @@ public final class SquallDamage {
             buffer = new VertexBuffer(VertexBuffer.Usage.DYNAMIC);
         }
         RenderSystem.depthMask(true);
+        RenderSystem.setShader(GameRenderer::getPositionTexColorShader);
+        RenderSystem.setShaderTexture(0, TextureAtlas.LOCATION_BLOCKS);
         buffer.bind();
         buffer.upload(mesh);
         buffer.drawWithShader(mv, proj, RenderSystem.getShader());
         VertexBuffer.unbind();
+        RenderSystem.setShader(GameRenderer::getPositionColorShader);
     }
 
     private static int shaded(int rgb, float k) {
@@ -219,7 +268,7 @@ public final class SquallDamage {
     }
 
     /** Куб з центром у (x, y, z), повернутий на yaw навколо Y і pitch навколо X. */
-    private static void cube(BufferBuilder bb, float x, float y, float z, float s, float yaw, float pitch, int rgb) {
+    private static void cube(BufferBuilder bb, float x, float y, float z, float s, float yaw, float pitch, int rgb, TextureAtlasSprite spr) {
         float cy = (float) Math.cos(yaw);
         float sy = (float) Math.sin(yaw);
         float cp = (float) Math.cos(pitch);
@@ -246,7 +295,9 @@ public final class SquallDamage {
             int c = shaded(rgb, LIGHT[f]);
             for (int k = 0; k < 4; k++) {
                 int v = FACES[f][k];
-                bb.addVertex(vx[v], vy[v], vz[v]).setColor(c);
+                float u = (k == 1 || k == 2) ? spr.getU1() : spr.getU0();
+                float w = k >= 2 ? spr.getV1() : spr.getV0();
+                bb.addVertex(vx[v], vy[v], vz[v]).setUv(u, w).setColor(c);
             }
         }
     }

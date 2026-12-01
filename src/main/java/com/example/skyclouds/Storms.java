@@ -331,6 +331,7 @@ public final class Storms {
         }
         float ph1 = (float) (Math.random() * 6.2832);
         float ph2 = (float) (Math.random() * 6.2832);
+        lastSeen = -1.0f;
         SUMMONED.add(new Cell(nextId++, (float) (worldX - windX), (float) (worldZ - windZ), (float) gameTime,
                 size.radius, size.form, size.hold, size.die, ph1, ph2, false, false, size.rate));
         dirty = true;
@@ -343,6 +344,7 @@ public final class Storms {
         }
         float ph1 = (float) (Math.random() * 6.2832);
         float ph2 = (float) (Math.random() * 6.2832);
+        lastSeen = -1.0f;
         SUMMONED.add(new Cell(nextId++, (float) (worldX - windX), (float) (worldZ - windZ), (float) gameTime,
                 440.0f, 3000.0f, 14000.0f, 3000.0f, ph1, ph2, false, true, 0.16f));
         dirty = true;
@@ -367,6 +369,7 @@ public final class Storms {
         c.nx = len > 1.0e-6 ? (float) (nx / len) : 1.0f;
         c.nz = len > 1.0e-6 ? (float) (nz / len) : 0.0f;
         c.advance((float) gameTime);
+        lastSeen = -1.0f;
         SUMMONED.add(c);
         dirty = true;
     }
@@ -398,7 +401,15 @@ public final class Storms {
      * запитами {@link #intensity}. Насправді перераховує раз на секунду або коли камера
      * перейшла в іншу клітку.
      */
+    static float lastSeen = -1.0f;
+
     public static void prepare(float camXs, float camZs, float time, float frequency) {
+        // час пішов назад: це інший світ, прикликані шторми старого світу не потрібні
+        if (time < lastSeen - 100.0f) {
+            SUMMONED.clear();
+            dirty = true;
+        }
+        lastSeen = time;
         for (int i = 0; i < SUMMONED.size(); i++) {
             SUMMONED.get(i).advance(time);
         }
@@ -483,7 +494,7 @@ public final class Storms {
         for (int i = 0; i < ACTIVE.size(); i++) {
             Cell c = ACTIVE.get(i);
             if (c.sq) {
-                float rv = c.sqRainAt(xs, zs, time) * 1.4f;
+                float rv = c.sqRainAt(xs, zs, time) * 2.2f;
                 if (rv > best) best = Math.min(1.0f, rv);
                 continue;
             }

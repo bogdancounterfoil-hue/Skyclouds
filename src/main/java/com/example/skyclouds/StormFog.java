@@ -2,6 +2,7 @@ package com.example.skyclouds;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.FogRenderer;
+import net.minecraft.world.level.material.FogType;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -13,7 +14,7 @@ import net.neoforged.neoforge.client.event.ViewportEvent;
  */
 @EventBusSubscriber(modid = SkyCloudsMod.MOD_ID, value = Dist.CLIENT)
 public final class StormFog {
-    private static final float TARGET_FAR = 70.0f;   // дальність видимості в повну зливу, блоків
+    private static final float TARGET_FAR = 55.0f;   // дальність видимості в повну зливу, блоків
     private static float factor;
 
     private StormFog() {}
@@ -33,10 +34,13 @@ public final class StormFog {
         if (factor <= 0.01f || !CloudConfig.ENABLED.get()) return;
         if (event.getMode() != FogRenderer.FogMode.FOG_TERRAIN) return;
         if (Minecraft.getInstance().level == null) return;
+        if (event.getType() != FogType.NONE) return;
         float far = event.getFarPlaneDistance();
         if (far <= TARGET_FAR) return;
         float nf = far + (TARGET_FAR - far) * factor;
         event.setFarPlaneDistance(nf);
-        event.setNearPlaneDistance(Math.min(event.getNearPlaneDistance(), nf * 0.15f));
+        event.setNearPlaneDistance(Math.min(event.getNearPlaneDistance(), nf * 0.1f));
+        // без cancel NeoForge ігнорує змінені значення туману
+        event.setCanceled(true);
     }
 }

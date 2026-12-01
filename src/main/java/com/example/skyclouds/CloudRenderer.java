@@ -42,7 +42,7 @@ public final class CloudRenderer {
     // детальний шар біля гравця: вузли через 4 блоки, оновлюється кожні 6 тіків
     private static final Layer NEAR = new Layer(4, 4, 6, false);
     // далекий шар до обрію: вузли через 16 блоків, оновлюється кожні 80 тіків
-    private static final Layer FAR = new Layer(16, 2, 80, true);
+    private static final Layer FAR = new Layer(24, 2, 120, true);
 
     // чи потрібен верх хмар (камера вище за шар); рахується в onRenderStage
     private static boolean wantTop;
@@ -84,7 +84,7 @@ public final class CloudRenderer {
         if (farOn) {
             // не перебудовуємо кілька шарів в одному кадрі, щоб не було підвисань
             if (!rebuilt) {
-                farRebuilt = FAR.update(cam, wx, wz, gameTime, farBlocks / 16, Math.max(0, nearBlocks - 80) / 16,
+                farRebuilt = FAR.update(cam, wx, wz, gameTime, farBlocks / 24, Math.max(0, nearBlocks - 80) / 24,
                         0.25f, coverage);
             }
         } else {
@@ -181,7 +181,7 @@ public final class CloudRenderer {
         RainShafts.clear();
         Lightning.clear();
         RainRenderer.clear();
-        Storms.clear();
+        // шторми не чистимо: після перезаходу в той самий світ вони мають лишитися
     }
 
     // =====================================================================
@@ -211,6 +211,7 @@ public final class CloudRenderer {
 
         Layer(int cell, int snap, int morphTicks, boolean alwaysTop) {
             this.alwaysTop = alwaysTop;
+            this.incremental = alwaysTop;
             this.cell = cell;
             this.snap = snap;
             this.morphTicks = morphTicks;
@@ -231,8 +232,22 @@ public final class CloudRenderer {
             bRc = -1;
         }
 
+        // побудова частинами: далекий шар великий, тож вузли рахуємо за кілька кадрів
+        final boolean incremental;
+        boolean building;
+        int jAx, jAz, jWxc, jWzc, jRc, jInner, jRow;
+        float jFade, jCov;
+        long jGame, jMorph;
+        double jCovD;
+        boolean jTop;
+        float[] hgt, alp, dark, bot, top;
+
         boolean update(Vec3 cam, double wx, double wz, long gameTime, int rc, int inner, float fadeRatio,
                        double coverage) {
+            if (building) {
+                advance();
+                return true;
+            }
             int camCellX = Mth.floor(cam.x / cell);
             int camCellZ = Mth.floor(cam.z / cell);
             int ax = Math.floorDiv(camCellX, snap) * snap;
@@ -240,23 +255,48 @@ public final class CloudRenderer {
             int wxc = Mth.floor(wx / cell);
             int wzc = Mth.floor(wz / cell);
             long morph = gameTime / morphTicks;
+            boolean top = alwaysTop || wantTop;
 
             if (ax == bAx && az == bAz && wxc == bWxc && wzc == bWzc && rc == bRc && inner == bInner
-                    && coverage == bCov && morph == bMorph && (alwaysTop || wantTop) == bTop) {
+                    && coverage == bCov && morph == bMorph && top == bTop) {
                 return false;
             }
-            rebuild(ax, az, wxc, wzc, rc, inner, fadeRatio, (float) coverage, gameTime);
-            bAx = ax;
-            bAz = az;
-            bWxc = wxc;
-            bWzc = wzc;
-            bRc = rc;
-            bInner = inner;
-            bCov = coverage;
-            bMorph = morph;
-            bTop = alwaysTop || wantTop;
-            extent = rc * cell * 1.42f + 300.0f;
+            jAx = ax;
+            jAz = az;
+            jWxc = wxc;
+            jWzc = wzc;
+            jRc = rc;
+            jInner = inner;
+            jFade = fadeRatio;
+            jCov = (float) coverage;
+            jCovD = coverage;
+            jGame = gameTime;
+            jMorph = morph;
+            jTop = top;
+            jRow = 0;
+            int total = (2 * rc + 3) * (2 * rc + 3);
+            if (hgt == null || hgt.length != total) {
+                hgt = new float[total];
+                alp = new float[total];
+                dark = new float[total];
+                bot = new float[total];
+                this.top = new float[total];
+            }
+            building = true;
+            advance();
             return true;
+        }
+
+        private void advance() {
+            int size = 2 * jRc + 3;
+            int rows = incremental ? Math.max(8, size / 8 + 1) : size;
+            int end = Math.min(size, jRow + rows);
+            nodeRows(jRow, end);
+            jRow = end;
+            if (jRow >= size) {
+                building = false;
+                finish();
+            }
         }
 
         void draw(Matrix4f modelViewBase, Matrix4f projection, Vec3 cam, double wx, double wz, int height) {
@@ -285,22 +325,25 @@ public final class CloudRenderer {
             }
         }
 
-        void rebuild(int ax, int az, int wxc, int wzc, int rc, int inner, float fadeRatio, float coverage,
-                     long gameTime) {
+        private void nodeRows(int from, int to) {
+            int ax = jAx;
+            int az = jAz;
+            int wxc = jWxc;
+            int wzc = jWzc;
+            int rc = jRc;
+            int inner = jInner;
+            float fadeRatio = jFade;
             int size = 2 * rc + 3;
-            int total = size * size;
-            float base = 1.0f - coverage;
-            float time = (float) gameTime;
+            float base = 1.0f - jCov;
+            float time = (float) jGame;
             float pf = 0.2f / cell;     // частота "пухнастості": хвиля ~20 блоків для детального шару
-
-            float[] hgt = new float[total];   // висота верху у вузлах
-            float[] alp = new float[total];   // прозорість у вузлах
-            float[] dark = new float[total];  // затемнення верху (настрій і шторм)
-            float[] bot = new float[total];   // затінення низу
-            float[] top = new float[total];   // готовий колір верху
+            float[] hgt = this.hgt;
+            float[] alp = this.alp;
+            float[] dark = this.dark;
+            float[] bot = this.bot;
 
             // --- вузли: висоти, прозорість, затемнення ---
-            for (int i = 0; i < size; i++) {
+            for (int i = from; i < to; i++) {
                 float x = (float) (ax - rc - 1 + i - wxc) * cell;
                 float dx = i - 1 - rc;
                 for (int j = 0; j < size; j++) {
@@ -327,7 +370,7 @@ public final class CloudRenderer {
                             float rag = noise3(x * 0.085f, z * 0.085f, time * 0.003f, 21);
                             hf *= 0.78f + 0.44f * rag;
                         } else {
-                            float rag = noise3(x * 0.021f, z * 0.021f, time * 0.0015f, 22);
+                            float rag = noise3(x * 0.012f, z * 0.012f, time * 0.0015f, 22);
                             hf *= 0.75f + 0.5f * rag;
                         }
 
@@ -351,6 +394,27 @@ public final class CloudRenderer {
                     alp[idx] = Storms.smooth01(hf / FADE_H) * fade;
                 }
             }
+
+        }
+
+        private void finish() {
+            int rc = jRc;
+            int size = 2 * rc + 3;
+            float[] hgt = this.hgt;
+            float[] alp = this.alp;
+            float[] dark = this.dark;
+            float[] bot = this.bot;
+            float[] top = this.top;
+            bAx = jAx;
+            bAz = jAz;
+            bWxc = jWxc;
+            bWzc = jWzc;
+            bRc = jRc;
+            bInner = jInner;
+            bCov = jCovD;
+            bMorph = jMorph;
+            bTop = jTop;
+            extent = rc * cell * 1.42f + 300.0f;
 
             // --- освітлення верху за нахилом поверхні ---
             for (int i = 1; i < size - 1; i++) {
@@ -402,7 +466,7 @@ public final class CloudRenderer {
             }
 
             hasTop = false;
-            if (alwaysTop || wantTop) {
+            if (jTop) {
                 BufferBuilder tb = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
                 for (int i = 1; i < size - 2; i++) {
                     float x0 = (i - 1 - rc) * (float) cell;
