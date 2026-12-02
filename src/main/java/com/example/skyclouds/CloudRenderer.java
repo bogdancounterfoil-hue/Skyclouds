@@ -150,6 +150,8 @@ public final class CloudRenderer {
         SupercellRenderer.render(cam, partial, time, height, r, g, b, modelView, projection);
         RenderSystem.depthMask(true);
         SquallRenderer.render(cam, partial, time, height, r, g, b, modelView, projection);
+        RenderSystem.depthMask(true);
+        TornadoRenderer.render(cam, partial, time, height, r, g, b, modelView, projection);
 
         // шари хмар без запису глибини: напівпрозорі квадрати не перекривають один одного дірками
         RenderSystem.depthMask(false);
@@ -167,6 +169,7 @@ public final class CloudRenderer {
         }
 
         SquallDamage.render(cam, partial, modelView, projection);
+        TornadoEffects.render(cam, partial, modelView, projection);
 
         if (CloudConfig.RAIN.get() && cam.y < height) {
             RenderSystem.setShaderColor(r2, g2, b2, 1.0f);
@@ -189,6 +192,8 @@ public final class CloudRenderer {
         SupercellRenderer.clear();
         SquallRenderer.clear();
         SquallDamage.clear();
+        TornadoRenderer.clear();
+        TornadoEffects.clear();
         RainShafts.clear();
         Lightning.clear();
         RainRenderer.clear();

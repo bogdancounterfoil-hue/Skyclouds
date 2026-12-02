@@ -15,7 +15,7 @@ public final class CloudConfig {
 
     public static final ModConfigSpec.IntValue FAR_DISTANCE = B
             .comment("Distance in blocks to which low-detail distant clouds are drawn. 0 = off. Lower = faster")
-            .defineInRange("farDistance", 1000, 0, 2000);
+            .defineInRange("cloudDistance", 2400, 0, 4000);
 
     public static final ModConfigSpec.IntValue HEIGHT = B
             .comment("Cloud base height")
@@ -37,13 +37,25 @@ public final class CloudConfig {
             .comment("How often natural storms appear (0 = never, 1 = very often)")
             .defineInRange("stormFrequency", 0.7, 0.0, 1.0);
 
+    public static final ModConfigSpec.BooleanValue NATURAL_SEVERE = B
+            .comment("Supercells (some with tornadoes) and squall lines form on their own")
+            .define("naturalSevere", true);
+
+    public static final ModConfigSpec.DoubleValue SEVERE_FREQUENCY = B
+            .comment("How often natural supercells and squall lines appear (0 = never, 1 = often)")
+            .defineInRange("severeFrequency", 0.6, 0.0, 1.0);
+
+    public static final ModConfigSpec.BooleanValue TORNADO_DAMAGE = B
+            .comment("Tornadoes strip blocks near the player by wind speed (client side only) and scour grass")
+            .define("tornadoDamage", true);
+
     public static final ModConfigSpec.BooleanValue RAIN = B
             .comment("Draw rain (and play rain sound) under storm clouds")
             .define("rain", true);
 
     public static final ModConfigSpec.IntValue HORIZON_DISTANCE = B
             .comment("How far (blocks) the cheap horizon cloud layer reaches; 0 = off")
-            .defineInRange("horizonRange", 6000, 0, 12000);
+            .defineInRange("skyRange", 10000, 0, 16000);
 
     public static final ModConfigSpec.BooleanValue RAIN_SHAFTS = B
             .comment("Draw light-grey rain columns under storms, visible from far away")

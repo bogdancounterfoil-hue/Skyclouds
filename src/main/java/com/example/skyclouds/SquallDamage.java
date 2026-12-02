@@ -311,7 +311,7 @@ public final class SquallDamage {
     }
 
     /** Куб з центром у (x, y, z), повернутий на yaw навколо Y і pitch навколо X. */
-    private static void cube(BufferBuilder bb, float x, float y, float z, float s, float yaw, float pitch, int rgb, TextureAtlasSprite spr) {
+    static void cube(BufferBuilder bb, float x, float y, float z, float s, float yaw, float pitch, int rgb, TextureAtlasSprite spr) {
         float cy = (float) Math.cos(yaw);
         float sy = (float) Math.sin(yaw);
         float cp = (float) Math.cos(pitch);

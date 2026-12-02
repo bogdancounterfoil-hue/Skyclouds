@@ -274,6 +274,14 @@ final class SupercellRenderer {
                 if (baseW > 0.0f) {
                     float lx = px[idx];
                     float lz = pz[idx];
+                    float rs = c.rotAngle(time) * 0.5f * (1.0f - Storms.smooth01((float) Math.sqrt(lx * lx + lz * lz) / (0.55f * R)));
+                    if (rs != 0.0f) {
+                        float cr = (float) Math.cos(rs);
+                        float sr = (float) Math.sin(rs);
+                        float tx = lx * cr - lz * sr;
+                        lz = lx * sr + lz * cr;
+                        lx = tx;
+                    }
                     float pn = CloudRenderer.noise3(lx * 0.012f + seed * 3.1f, lz * 0.012f, time * 0.00018f, 95);
                     float pn2 = CloudRenderer.noise3(lx * 0.031f, lz * 0.031f + seed, time * 0.0003f, 96);
                     pouch = Storms.smooth01((pn - 0.48f) / 0.28f);

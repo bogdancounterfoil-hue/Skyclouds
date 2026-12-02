@@ -107,7 +107,7 @@ final class RainShafts {
         int quads = 0;
         for (int s = 0; s < fr.length; s++) {
             for (int i = 0; i < SEG; i++) {
-                float a = i * (Mth.TWO_PI / SEG);
+                float a = i * (Mth.TWO_PI / SEG) + c.rotAngle(time) * (1.0f - 0.3f * s);
                 float ca = (float) Math.cos(a);
                 float sa = (float) Math.sin(a);
                 float n = 0.80f + 0.40f * CloudRenderer.noise3(ca * 1.3f + c.id * 0.37f + s * 3.0f, sa * 1.3f,

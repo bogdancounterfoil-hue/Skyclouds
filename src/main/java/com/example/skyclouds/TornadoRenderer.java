@@ -1,0 +1,251 @@
+package com.example.skyclouds;
+
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.BufferBuilder;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.vertex.MeshData;
+import com.mojang.blaze3d.vertex.Tesselator;
+import com.mojang.blaze3d.vertex.VertexBuffer;
+import com.mojang.blaze3d.vertex.VertexFormat;
+import net.minecraft.client.renderer.GameRenderer;
+import net.minecraft.util.Mth;
+import net.minecraft.world.phys.Vec3;
+import org.joml.Matrix4f;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Малює торнадо суперкомірки:
+ *  1. диск обертання під стіною-хмарою, схожий на пилку: край із нахиленими зубцями, що крутиться;
+ *  2. тонка темно-сіра воронка, що опускається з центру диска, розширюється біля хмари і хитається;
+ *  3. напівпрозора оболонка навколо воронки;
+ *  4. пилова спідниця біля землі, що крутиться (з'являється, коли воронка вже майже торкається землі).
+ *
+ * Колір диска й воронки той самий: темно-сірий, темніший за хмари. Мережа перебудовується щокадру
+ * (кілька сотень чотирикутників), позиції відносно камери, а далекі торнадо стискаються до камери
+ * так само, як хмари, щоб їх не обрізала дальня площина.
+ */
+final class TornadoRenderer {
+    private static final int SEG = 20;        // сегментів воронки по колу
+    private static final int RINGS = 22;      // кілець по висоті
+    private static final int TEETH = 13;      // зубців диска
+    private static final int PER = 7;         // точок на зубець
+    private static final int MAX = 2;         // скільки торнадо малюємо одночасно
+
+    private static VertexBuffer buffer;
+
+    private TornadoRenderer() {}
+
+    static void clear() {
+        if (buffer != null) {
+            buffer.close();
+            buffer = null;
+        }
+    }
+
+    static void render(Vec3 cam, float partial, float time, int cloudBase, float shadeR, float shadeG,
+                       float shadeB, Matrix4f modelView, Matrix4f projection) {
+        List<Storms.Cell> list = new ArrayList<>();
+        for (int i = 0; i < Storms.activeSize(); i++) {
+            Storms.Cell c = Storms.active(i);
+            if (c.tor && c.rot(time) > 0.02f) list.add(c);
+        }
+        if (list.isEmpty()) return;
+        double ox = Wind.x(partial);
+        double oz = Wind.z(partial);
+        list.sort((a, b) -> Double.compare(d2(a, cam, ox, oz, time), d2(b, cam, ox, oz, time)));
+        if (list.size() > MAX) list = list.subList(0, MAX);
+
+        float far = Projection.far(projection);
+        RenderSystem.setShader(GameRenderer::getPositionColorShader);
+        RenderSystem.depthMask(true);
+        for (Storms.Cell c : list) {
+            draw(c, cam, ox, oz, time, cloudBase, shadeR, shadeG, shadeB, modelView, projection, far);
+        }
+        RenderSystem.setShaderColor(1.0f, 1.0f, 1.0f, 1.0f);
+    }
+
+    private static double d2(Storms.Cell c, Vec3 cam, double ox, double oz, float time) {
+        double dx = c.torX(time) + ox - cam.x;
+        double dz = c.torZ(time) + oz - cam.z;
+        return dx * dx + dz * dz;
+    }
+
+    private static int argb(float v, float alpha, float warm) {
+        int r = Mth.clamp((int) ((v + warm) * 255.0f), 0, 255);
+        int g = Mth.clamp((int) (v * 255.0f), 0, 255);
+        int b = Mth.clamp((int) ((v - warm * 0.8f) * 255.0f), 0, 255);
+        int a = Mth.clamp((int) (alpha * 255.0f), 0, 255);
+        return (a << 24) | (r << 16) | (g << 8) | b;
+    }
+
+    private static void draw(Storms.Cell c, Vec3 cam, double ox, double oz, float time, int cloudBase,
+                             float shadeR, float shadeG, float shadeB, Matrix4f modelView, Matrix4f projection,
+                             float far) {
+        double tx = c.torX(time) + ox - cam.x;
+        double tz = c.torZ(time) + oz - cam.z;
+        float dist = (float) Math.sqrt(tx * tx + tz * tz);
+        if (dist > 12000.0f) return;
+        float k = Projection.scaleFor(far, dist + 500.0f);
+
+        float rot = c.rot(time);
+        float prog = c.prog(time);
+        float spin = c.rotAngle(time);
+        float yb = (float) (cloudBase + c.wallBase(time) - cam.y);          // низ стіни-хмари
+        float yG = (float) (TornadoEffects.groundY(c, cam) - cam.y);       // земля під торнадо
+        if (yG > yb - 8.0f) yG = yb - 8.0f;
+
+        float flash = 1.0f + 0.8f * c.flash;
+        BufferBuilder bb = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+        int quads = 0;
+        float fx = (float) tx;
+        float fz = (float) tz;
+
+        // ------------------------------------------------ диск із зубцями-пилкою
+        {
+            float rd = (55.0f + 115.0f * rot) * (0.9f + 0.1f * (float) Math.sin(time * 0.01f + c.id));
+            float y0 = yb + 5.0f;
+            int m = TEETH * PER;
+            int cols = m + 1;
+            float[] px = new float[3 * cols];
+            float[] py = new float[3 * cols];
+            float[] pz = new float[3 * cols];
+            int[] col = new int[3 * cols];
+            float[] fr = {0.0f, 0.55f, 1.0f};
+            for (int f = 0; f < 3; f++) {
+                for (int j = 0; j < cols; j++) {
+                    int jj = j % m;
+                    float u = (jj % PER) / (float) PER;                     // 0..1 вздовж зубця
+                    float ang = jj * (Mth.TWO_PI / m) + spin * 1.3f;
+                    // повільний підйом і різкий спад: зубці нахилені, як у пилки, у бік обертання
+                    float edge = rd * (0.60f + 0.40f * u) * (1.0f + 0.04f * (float) Math.sin(jj * 1.7f + time * 0.02f));
+                    float r = edge * fr[f];
+                    float lead = 0.30f * u * fr[f];                         // нахил зубця
+                    float a2 = ang + lead;
+                    int idx = f * cols + j;
+                    px[idx] = fx + r * (float) Math.cos(a2);
+                    pz[idx] = fz + r * (float) Math.sin(a2);
+                    py[idx] = y0 - (f == 0 ? 15.0f : (f == 1 ? 7.0f : -1.0f)) * rot;
+                    float tone = 0.15f + 0.035f * (float) Math.sin(ang * 5.0f + 1.7f) + 0.03f * fr[f];
+                    col[idx] = argb(Math.min(0.5f, tone * flash), 0.97f - 0.25f * fr[f], 0.0f);
+                }
+            }
+            quads += grid(bb, 3, cols, px, py, pz, col);
+        }
+
+        // ------------------------------------------------ воронка й оболонка
+        float fxTip = fx;
+        float fzTip = fz;
+        if (prog > 0.015f) {
+            float yTop = yb + 30.0f;
+            float yTip = yb - prog * (yb - yG);
+            float len = yTop - yTip;
+            float rbase = Math.max(c.torBaseRadius(time), 0.8f);
+            float rTip = Math.max(0.7f, rbase * 0.55f);
+            float rTop = 22.0f + 30.0f * rot + rbase * 2.2f;
+            float swayX = TornadoEffects.sway(c, time, rbase, false);
+            float swayZ = TornadoEffects.sway(c, time, rbase, true);
+            fxTip = fx + swayX;
+            fzTip = fz + swayZ;
+            int cols = SEG + 1;
+            for (int pass = 0; pass < 2; pass++) {
+                float widen = pass == 0 ? 1.0f : 1.38f;
+                float[] px = new float[(RINGS + 1) * cols];
+                float[] py = new float[(RINGS + 1) * cols];
+                float[] pz = new float[(RINGS + 1) * cols];
+                int[] col = new int[(RINGS + 1) * cols];
+                for (int i = 0; i <= RINGS; i++) {
+                    float t = (float) i / RINGS;
+                    float rad = (rTip + (rTop - rTip) * (float) Math.pow(t, 2.4)) * widen;
+                    float s = (float) Math.pow(1.0f - t, 1.6);
+                    float cxm = fx + swayX * s;
+                    float czm = fz + swayZ * s;
+                    float y = yTip + t * len;
+                    for (int j = 0; j < cols; j++) {
+                        int jj = j % SEG;
+                        float ang = jj * (Mth.TWO_PI / SEG) - time * 0.16f * (0.5f + rot) + t * 3.0f;
+                        float n = 1.0f + 0.10f * (float) Math.sin(ang * 3.0f + t * 6.0f) + 0.05f * (float) Math.sin(ang * 7.0f);
+                        int idx = i * cols + j;
+                        px[idx] = cxm + (float) Math.cos(jj * (Mth.TWO_PI / SEG)) * rad * n;
+                        pz[idx] = czm + (float) Math.sin(jj * (Mth.TWO_PI / SEG)) * rad * n;
+                        py[idx] = y;
+                        if (pass == 0) {
+                            float tone = 0.16f + 0.035f * (float) Math.sin(ang * 4.0f + t * 9.0f) + 0.04f * t * t;
+                            float a = 0.60f + 0.37f * Mth.clamp(t * 5.0f, 0.0f, 1.0f);
+                            col[idx] = argb(Math.min(0.5f, tone * flash), a, 0.0f);
+                        } else {
+                            float tone = 0.30f + 0.05f * (float) Math.sin(ang * 5.0f);
+                            float a = 0.28f * Mth.clamp(t * 4.0f, 0.0f, 1.0f) * (1.0f - 0.5f * t);
+                            col[idx] = argb(tone, a, 0.0f);
+                        }
+                    }
+                }
+                quads += grid(bb, RINGS + 1, cols, px, py, pz, col);
+            }
+        }
+
+        // ------------------------------------------------ пилова спідниця на землі
+        float dust = Storms.smooth01((prog - 0.5f) / 0.45f);
+        if (dust > 0.02f) {
+            float rbase = Math.max(c.torBaseRadius(time), 0.8f);
+            float rg = (rbase * 2.4f + 14.0f) * (0.5f + 0.5f * dust);
+            float hd = 8.0f + rbase * 1.1f;
+            int rows = 5;
+            int cols = SEG + 1;
+            float[] px = new float[rows * cols];
+            float[] py = new float[rows * cols];
+            float[] pz = new float[rows * cols];
+            int[] col = new int[rows * cols];
+            float[] hf = {0.0f, 0.25f, 0.5f, 0.75f, 1.0f};
+            float[] rf = {1.0f, 0.95f, 0.75f, 0.5f, 0.28f};
+            for (int i = 0; i < rows; i++) {
+                for (int j = 0; j < cols; j++) {
+                    int jj = j % SEG;
+                    float base = jj * (Mth.TWO_PI / SEG);
+                    float ang = base - time * 0.11f;
+                    float n = 1.0f + 0.22f * (float) Math.sin(ang * 3.0f + i) + 0.12f * (float) Math.sin(ang * 5.0f - i * 2.0f);
+                    int idx = i * cols + j;
+                    px[idx] = fxTip + (float) Math.cos(base) * rg * rf[i] * n;
+                    pz[idx] = fzTip + (float) Math.sin(base) * rg * rf[i] * n;
+                    py[idx] = yG + hf[i] * hd;
+                    float a = 0.60f * dust * (1.0f - hf[i] * 0.85f) * (0.65f + 0.35f * (float) Math.sin(ang * 3.0f + 1.0f));
+                    col[idx] = argb(0.34f, a, 0.05f);
+                }
+            }
+            quads += grid(bb, rows, cols, px, py, pz, col);
+        }
+
+        if (quads == 0) return;
+        MeshData mesh = bb.build();
+        if (mesh == null) return;
+        if (buffer == null) {
+            buffer = new VertexBuffer(VertexBuffer.Usage.DYNAMIC);
+        }
+        RenderSystem.setShaderColor(Math.min(1.5f, shadeR), Math.min(1.5f, shadeG), Math.min(1.5f, shadeB), 1.0f);
+        Matrix4f mv = new Matrix4f(modelView);
+        mv.scale(k, k, k);
+        buffer.bind();
+        buffer.upload(mesh);
+        buffer.drawWithShader(mv, projection, RenderSystem.getShader());
+        VertexBuffer.unbind();
+    }
+
+    private static int grid(BufferBuilder bb, int rows, int cols, float[] px, float[] py, float[] pz, int[] col) {
+        int n = 0;
+        for (int i = 0; i < rows - 1; i++) {
+            for (int j = 0; j < cols - 1; j++) {
+                int a = i * cols + j;
+                int b = a + 1;
+                int cc = a + cols + 1;
+                int d = a + cols;
+                bb.addVertex(px[a], py[a], pz[a]).setColor(col[a]);
+                bb.addVertex(px[b], py[b], pz[b]).setColor(col[b]);
+                bb.addVertex(px[cc], py[cc], pz[cc]).setColor(col[cc]);
+                bb.addVertex(px[d], py[d], pz[d]).setColor(col[d]);
+                n++;
+            }
+        }
+        return n;
+    }
+}

@@ -1,0 +1,400 @@
+package com.example.skyclouds;
+
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.BufferBuilder;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.vertex.MeshData;
+import com.mojang.blaze3d.vertex.Tesselator;
+import com.mojang.blaze3d.vertex.VertexBuffer;
+import com.mojang.blaze3d.vertex.VertexFormat;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.renderer.GameRenderer;
+import net.minecraft.client.renderer.texture.TextureAtlas;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.core.BlockPos;
+import net.minecraft.tags.BlockTags;
+import net.minecraft.util.Mth;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.phys.Vec3;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+import org.joml.Matrix4f;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+
+/**
+ * Дії торнадо у світі (лише клієнт):
+ *  - висота землі під торнадо для малювання воронки;
+ *  - коли воронка вже торкнулася землі, вітер зриває блоки, чий поріг (BlockWind) нижчий за швидкість вітру
+ *    в цій точці; зривається лише відкрите небу (бункер під землею чи під товстим дахом у безпеці);
+ *  - сліди: трава під торнадо стає звичайною землею, дрібні рослини зникають;
+ *  - зірвані блоки крутяться навколо торнадо кубиками з їхньою текстурою й через кілька секунд зникають.
+ *
+ * Блоки змінюються лише в локальній копії світу гравця. Усе зірване пам'ятаємо й прибираємо знову,
+ * коли сервер надсилає чанк заново.
+ */
+@EventBusSubscriber(modid = SkyCloudsMod.MOD_ID, value = Dist.CLIENT)
+public final class TornadoEffects {
+    private static final int MAX = 220;           // кубиків-уламків одночасно
+    private static final int RECORDS_MAX = 80000; // скільки змін пам'ятаємо
+    private static final float VIEW = 150.0f;     // далі цієї відстані від гравця блоки не чіпаємо
+
+    private static final HashMap<Integer, Float> GROUND = new HashMap<>();
+
+    // уламки
+    private static final float[] X = new float[MAX];
+    private static final float[] Y = new float[MAX];
+    private static final float[] Z = new float[MAX];
+    private static final float[] PX = new float[MAX];
+    private static final float[] PY = new float[MAX];
+    private static final float[] PZ = new float[MAX];
+    private static final float[] SX = new float[MAX];   // де блок стояв
+    private static final float[] SY = new float[MAX];
+    private static final float[] SZ = new float[MAX];
+    private static final float[] ANG = new float[MAX];
+    private static final float[] RAD0 = new float[MAX];
+    private static final float[] ORB = new float[MAX];
+    private static final float[] RISE = new float[MAX];
+    private static final float[] SIZE = new float[MAX];
+    private static final float[] YAW = new float[MAX];
+    private static final float[] SPIN = new float[MAX];
+    private static final int[] AGE = new int[MAX];
+    private static final int[] LIFE = new int[MAX];
+    private static final int[] CELL = new int[MAX];
+    private static final int[] COLOR = new int[MAX];
+    private static final TextureAtlasSprite[] SPRITE = new TextureAtlasSprite[MAX];
+    private static int count;
+
+    private static final class Rec {
+        final long pos;
+        final Block orig;
+        final boolean dirt;
+
+        Rec(long pos, Block orig, boolean dirt) {
+            this.pos = pos;
+            this.orig = orig;
+            this.dirt = dirt;
+        }
+    }
+
+    private static final ArrayList<Rec> RECORDS = new ArrayList<>();
+    private static int cursor;
+    private static long lastTime = -1L;
+    private static VertexBuffer buffer;
+
+    private static final int[] DX = {1, -1, 0, 0, 0, 0};
+    private static final int[] DY = {0, 0, 1, -1, 0, 0};
+    private static final int[] DZ = {0, 0, 0, 0, 1, -1};
+
+    private TornadoEffects() {}
+
+    static void clear() {
+        count = 0;
+        GROUND.clear();
+        if (buffer != null) {
+            buffer.close();
+            buffer = null;
+        }
+    }
+
+    /** Висота землі під торнадо; поки чанк не завантажений, беремо рівень гравця. */
+    static float groundY(Storms.Cell c, Vec3 cam) {
+        Float g = GROUND.get(c.id);
+        return g != null ? g : (float) cam.y - 1.0f;
+    }
+
+    /** Коливання кінчика воронки (так само рахує і рендер). */
+    static float sway(Storms.Cell c, float time, float rbase, boolean z) {
+        float amp = 0.8f + rbase * 0.9f;
+        return z ? amp * (float) Math.cos(time * 0.013f + c.id * 0.7f) : amp * (float) Math.sin(time * 0.018f + c.id);
+    }
+
+    @SubscribeEvent
+    public static void onClientTick(ClientTickEvent.Post event) {
+        Minecraft mc = Minecraft.getInstance();
+        ClientLevel level = mc.level;
+        if (level == null || mc.player == null || mc.isPaused()) return;
+
+        long now = level.getGameTime();
+        if (lastTime >= 0L && now < lastTime - 100L) {
+            RECORDS.clear();
+            cursor = 0;
+            count = 0;
+            GROUND.clear();
+        }
+        lastTime = now;
+        reapply(level);
+        moveDebris(now);
+
+        if (!CloudConfig.ENABLED.get()) return;
+        float time = (float) now;
+        double ox = Wind.x(0.0f);
+        double oz = Wind.z(0.0f);
+        double px = mc.player.getX();
+        double pz = mc.player.getZ();
+
+        for (int i = 0; i < Storms.activeSize(); i++) {
+            Storms.Cell c = Storms.active(i);
+            if (!c.tor) continue;
+            float prog = c.prog(time);
+            if (prog <= 0.0f) continue;
+            float rbase = Math.max(c.torBaseRadius(time), 0.8f);
+            double wx = c.torX(time) + ox;
+            double wz = c.torZ(time) + oz;
+            BlockPos gp = new BlockPos(Mth.floor(wx), 64, Mth.floor(wz));
+            if (level.hasChunkAt(gp)) {
+                float h = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, gp.getX(), gp.getZ());
+                Float old = GROUND.get(c.id);
+                GROUND.put(c.id, old == null ? h : old + (h - old) * 0.25f);
+            } else if (!GROUND.containsKey(c.id)) {
+                GROUND.put(c.id, (float) mc.player.getY());
+            }
+
+            if (!CloudConfig.TORNADO_DAMAGE.get() || prog < 0.97f) continue;
+            double cx = wx + sway(c, time, rbase, false);
+            double cz = wz + sway(c, time, rbase, true);
+            double ddx = cx - px;
+            double ddz = cz - pz;
+            double pd = Math.sqrt(ddx * ddx + ddz * ddz);
+            if (pd > VIEW + 140.0) continue;
+            scour(level, c, cx, cz, time, rbase, px, pz);
+            wind(mc, level, c, cx, cz, time, px, pz, now);
+        }
+    }
+
+    /** Слід: трава під торнадо стає землею, дрібні рослини зникають. */
+    private static void scour(ClientLevel level, Storms.Cell c, double cx, double cz, float time, float rbase,
+                              double px, double pz) {
+        float rs = rbase * 1.6f + 3.0f;
+        for (int s = 0; s < 14; s++) {
+            double a = Math.random() * 6.2831853;
+            double r = Math.sqrt(Math.random()) * rs;
+            double x = cx + Math.cos(a) * r;
+            double z = cz + Math.sin(a) * r;
+            if (Math.abs(x - px) > VIEW || Math.abs(z - pz) > VIEW) continue;
+            BlockPos probe = new BlockPos(Mth.floor(x), 64, Mth.floor(z));
+            if (!level.hasChunkAt(probe)) continue;
+            int by = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, probe.getX(), probe.getZ()) - 1;
+            if (by <= level.getMinBuildHeight()) continue;
+            BlockPos pos = new BlockPos(probe.getX(), by, probe.getZ());
+            BlockState st = level.getBlockState(pos);
+            if (st.is(Blocks.GRASS_BLOCK) || st.is(Blocks.PODZOL) || st.is(Blocks.MYCELIUM)) {
+                if (!exposed(level, pos)) continue;
+                record(pos, st.getBlock(), true);
+                level.setBlock(pos, Blocks.DIRT.defaultBlockState(), 18);
+            }
+            // рослини на землі й над нею
+            BlockPos up = pos.above();
+            BlockState us = level.getBlockState(up);
+            if (!us.isAir() && BlockWind.isSoft(BlockWind.threshold(us))) {
+                record(up, us.getBlock(), false);
+                level.setBlock(up, Blocks.AIR.defaultBlockState(), 18);
+            }
+        }
+    }
+
+    /** Вітер зриває блоки, чий поріг нижчий за швидкість вітру в цій точці. */
+    private static void wind(Minecraft mc, ClientLevel level, Storms.Cell c, double cx, double cz, float time,
+                             double px, double pz, long now) {
+        float peak = c.torMph(time);
+        float ef = Math.max(0.0f, c.efNow(time));
+        float rc = c.torBaseRadius(time) * 1.2f + 8.0f;
+        // де ще вітер сильніший за 50 миль/год
+        float reach = Math.min(160.0f, rc * (float) Math.pow(Math.max(1.0f, peak / 50.0f), 0.6667));
+        int samples = 40 + (int) (22.0f * ef);
+        int maxRemove = 3 + (int) (3.0f * ef);
+        int removed = 0;
+        int events = 0;
+        for (int s = 0; s < samples && removed < maxRemove; s++) {
+            double a = Math.random() * 6.2831853;
+            double r = reach * Math.pow(Math.random(), 1.7);
+            double x = cx + Math.cos(a) * r;
+            double z = cz + Math.sin(a) * r;
+            if (Math.abs(x - px) > VIEW || Math.abs(z - pz) > VIEW) continue;
+            float mph = c.mphAt((float) r, time) * (0.85f + 0.3f * (float) Math.random());
+            if (mph < 45.0f) continue;
+
+            int bx = Mth.floor(x);
+            int bz = Mth.floor(z);
+            if (!level.hasChunkAt(new BlockPos(bx, 64, bz))) continue;
+            int top = level.getHeight(Heightmap.Types.MOTION_BLOCKING, bx, bz) - 1;
+            if (top <= level.getMinBuildHeight()) continue;
+            int by = top - (int) (Math.random() * Math.random() * 3.0);
+            BlockPos pos = new BlockPos(bx, by, bz);
+            BlockState st = level.getBlockState(pos);
+            if (st.isAir()) continue;
+            float limit = BlockWind.threshold(st);
+            if (mph < limit) continue;
+            if (!exposed(level, pos)) continue;
+            if (Math.random() > 0.6) continue;
+
+            boolean soft = BlockWind.isSoft(limit);
+            TextureAtlasSprite sprite = null;
+            int tint = -1;
+            if (!soft) {
+                sprite = mc.getBlockRenderer().getBlockModelShaper().getParticleIcon(st);
+                tint = mc.getBlockColors().getColor(st, level, pos, 0);
+                if (events < 2 && Math.random() < 0.25) {
+                    level.levelEvent(2001, pos, Block.getId(st));
+                    events++;
+                }
+            }
+            record(pos, st.getBlock(), false);
+            level.setBlock(pos, Blocks.AIR.defaultBlockState(), 18);
+            if (sprite != null) {
+                spawn(c, bx + 0.5f, by + 0.5f, bz + 0.5f, (float) cx, (float) cz, mph, sprite, tint);
+            }
+            removed++;
+        }
+    }
+
+    /**
+     * Блок відкритий вітру: поруч є повітря, з якого видно небо. Тому ґрунт під землею, стіни підземного
+     * бункера та все під товстим дахом у безпеці; зривається лише зовнішня оболонка.
+     */
+    private static boolean exposed(ClientLevel level, BlockPos pos) {
+        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
+        for (int k = 0; k < 6; k++) {
+            m.set(pos.getX() + DX[k], pos.getY() + DY[k], pos.getZ() + DZ[k]);
+            BlockState n = level.getBlockState(m);
+            if ((n.isAir() || !n.canOcclude()) && level.canSeeSky(m)) return true;
+        }
+        return false;
+    }
+
+    private static void record(BlockPos pos, Block orig, boolean dirt) {
+        RECORDS.add(new Rec(pos.asLong(), orig, dirt));
+        if (RECORDS.size() > RECORDS_MAX) {
+            RECORDS.remove(0);
+            if (cursor > 0) cursor--;
+        }
+    }
+
+    /** Знову прибирає (або перетворює) те, що торнадо вже зірвало, якщо чанк завантажився заново. */
+    private static void reapply(ClientLevel level) {
+        int n = RECORDS.size();
+        if (n == 0) return;
+        for (int k = 0; k < 48; k++) {
+            if (cursor >= n) cursor = 0;
+            Rec r = RECORDS.get(cursor++);
+            BlockPos pos = BlockPos.of(r.pos);
+            if (!level.hasChunkAt(pos)) continue;
+            BlockState st = level.getBlockState(pos);
+            if (st.getBlock() != r.orig) continue;
+            level.setBlock(pos, r.dirt ? Blocks.DIRT.defaultBlockState() : Blocks.AIR.defaultBlockState(), 18);
+        }
+    }
+
+    // ------------------------------------------------------------------ уламки
+
+    private static void spawn(Storms.Cell c, float x, float y, float z, float tcx, float tcz, float mph,
+                              TextureAtlasSprite sprite, int tint) {
+        if (count >= MAX) remove(0);
+        int i = count++;
+        X[i] = PX[i] = SX[i] = x;
+        Y[i] = PY[i] = SY[i] = y;
+        Z[i] = PZ[i] = SZ[i] = z;
+        CELL[i] = c.id;
+        float dx = x - tcx;
+        float dz = z - tcz;
+        ANG[i] = (float) Math.atan2(dz, dx);
+        RAD0[i] = Mth.sqrt(dx * dx + dz * dz);
+        ORB[i] = 2.0f + (float) Math.random() * (4.0f + c.torBaseRadius(0.0f) * 0.0f + mph * 0.03f);
+        RISE[i] = 0.25f + (float) Math.random() * 0.25f + mph * 0.0015f;
+        SIZE[i] = 0.30f + (float) Math.random() * 0.20f;
+        YAW[i] = (float) (Math.random() * 6.28);
+        SPIN[i] = (float) (Math.random() - 0.5) * 0.7f;
+        AGE[i] = 0;
+        LIFE[i] = 70 + (int) (Math.random() * 90);
+        SPRITE[i] = sprite;
+        COLOR[i] = tint == -1 ? 0xFFFFFF : (tint & 0xFFFFFF);
+    }
+
+    private static void remove(int i) {
+        int l = count - 1;
+        if (i != l) {
+            X[i] = X[l]; Y[i] = Y[l]; Z[i] = Z[l];
+            PX[i] = PX[l]; PY[i] = PY[l]; PZ[i] = PZ[l];
+            SX[i] = SX[l]; SY[i] = SY[l]; SZ[i] = SZ[l];
+            ANG[i] = ANG[l]; RAD0[i] = RAD0[l]; ORB[i] = ORB[l]; RISE[i] = RISE[l];
+            SIZE[i] = SIZE[l]; YAW[i] = YAW[l]; SPIN[i] = SPIN[l];
+            AGE[i] = AGE[l]; LIFE[i] = LIFE[l]; CELL[i] = CELL[l]; COLOR[i] = COLOR[l]; SPRITE[i] = SPRITE[l];
+        }
+        count--;
+    }
+
+    private static void moveDebris(long now) {
+        if (count == 0) return;
+        float time = (float) now;
+        double ox = Wind.x(0.0f);
+        double oz = Wind.z(0.0f);
+        for (int i = count - 1; i >= 0; i--) {
+            Storms.Cell c = null;
+            for (int k = 0; k < Storms.activeSize(); k++) {
+                Storms.Cell q = Storms.active(k);
+                if (q.id == CELL[i]) {
+                    c = q;
+                    break;
+                }
+            }
+            AGE[i]++;
+            if (c == null || AGE[i] >= LIFE[i]) {
+                remove(i);
+                continue;
+            }
+            PX[i] = X[i];
+            PY[i] = Y[i];
+            PZ[i] = Z[i];
+            float tcx = (float) (c.torX(time) + ox);
+            float tcz = (float) (c.torZ(time) + oz);
+            float mph = c.torMph(time);
+            float age = AGE[i];
+            float blend = Storms.smooth01(age / 25.0f);
+            float late = Storms.smooth01((age - LIFE[i] * 0.6f) / (LIFE[i] * 0.4f));
+            float orbit = ORB[i] + age * 0.05f + late * 25.0f;
+            float rad = Mth.lerp(blend, RAD0[i], orbit);
+            ANG[i] += (0.07f + mph * 0.0011f) / (1.0f + rad * 0.04f);
+            X[i] = tcx + (float) Math.cos(ANG[i]) * rad;
+            Z[i] = tcz + (float) Math.sin(ANG[i]) * rad;
+            Y[i] = SY[i] + age * RISE[i] * (1.0f - 0.4f * late);
+            YAW[i] += SPIN[i];
+        }
+    }
+
+    static void render(Vec3 cam, float partial, Matrix4f mv, Matrix4f proj) {
+        if (count == 0) return;
+        BufferBuilder bb = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);
+        int n = 0;
+        for (int i = 0; i < count; i++) {
+            if (SPRITE[i] == null) continue;
+            float x = Mth.lerp(partial, PX[i], X[i]) - (float) cam.x;
+            float y = Mth.lerp(partial, PY[i], Y[i]) - (float) cam.y;
+            float z = Mth.lerp(partial, PZ[i], Z[i]) - (float) cam.z;
+            float fade = Mth.clamp((LIFE[i] - AGE[i]) / 20.0f, 0.0f, 1.0f);
+            float s = SIZE[i] * (0.3f + 0.7f * fade);
+            SquallDamage.cube(bb, x, y, z, s, YAW[i] + SPIN[i] * partial, YAW[i] * 0.7f, COLOR[i], SPRITE[i]);
+            n++;
+        }
+        if (n == 0) return;
+        MeshData mesh = bb.build();
+        if (mesh == null) return;
+        if (buffer == null) {
+            buffer = new VertexBuffer(VertexBuffer.Usage.DYNAMIC);
+        }
+        RenderSystem.depthMask(true);
+        RenderSystem.setShader(GameRenderer::getPositionTexColorShader);
+        RenderSystem.setShaderTexture(0, TextureAtlas.LOCATION_BLOCKS);
+        buffer.bind();
+        buffer.upload(mesh);
+        buffer.drawWithShader(mv, proj, RenderSystem.getShader());
+        VertexBuffer.unbind();
+        RenderSystem.setShader(GameRenderer::getPositionColorShader);
+    }
+}

@@ -48,9 +48,13 @@ public final class VortexCommand {
                                         .then(Commands.literal("line").executes(ctx -> summonSquall(1)))
                                         .then(Commands.literal("normal").executes(ctx -> summonSquall(2)))
                                         .then(Commands.literal("severe").executes(ctx -> summonSquall(3))))
-                                .then(Commands.literal("tornado").executes(ctx -> notReady("торнадо"))))
+                                .then(Commands.literal("tornado")
+                                        .executes(ctx -> summonTornado(2))
+                                        .then(Commands.argument("ef", com.mojang.brigadier.arguments.IntegerArgumentType.integer(0, 5))
+                                                .executes(ctx -> summonTornado(com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "ef"))))))
                         .then(Commands.literal("kill").executes(ctx -> kill()))
                         .then(Commands.literal("debug").executes(ctx -> debug()))
+                        .then(Commands.literal("blockwind").executes(ctx -> blockWind()))
                         .then(Commands.literal("wind")
                                 .executes(ctx -> windInfo())
                                 .then(Commands.literal("auto").executes(ctx -> windAuto()))
@@ -87,6 +91,34 @@ public final class VortexCommand {
         Storms.summonSupercell(sx, sz, Wind.x(0.0f), Wind.z(0.0f), gameTime);
         say("Суперкомірка починає формуватися попереду, десь за 1500 блоків. Вона росте з наявних хмар близько 4 хвилин "
                 + "і живе приблизно 15 хвилин. Щоб вона швидше дійшла до вас, задайте вітер: /vortex wind 8");
+        return 1;
+    }
+
+    private static int summonTornado(int ef) {
+        Minecraft mc = Minecraft.getInstance();
+        LocalPlayer player = mc.player;
+        if (player == null || mc.level == null) return 0;
+        long gameTime = mc.level.getGameTime();
+        double yaw = Math.toRadians(player.getYRot());
+        double sx = player.getX() - Math.sin(yaw) * 1030.0;
+        double sz = player.getZ() + Math.cos(yaw) * 1030.0;
+        Storms.summonTornado(ef, sx, sz, Wind.x(0.0f), Wind.z(0.0f), player.getX(), player.getZ(), gameTime);
+        say("Суперкомірка з торнадо EF" + ef + " формується попереду. Приблизно через 3-4 хвилини всередині почнеться обертання, "
+                + "далі з'явиться диск і воронка, яка опуститься і вже не зникне. Торнадо буде десь за 700 блоків; "
+                + "щоб воно дійшло, задайте вітер: /vortex wind 8");
+        return 1;
+    }
+
+    private static int blockWind() {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.level == null || !(mc.hitResult instanceof net.minecraft.world.phys.BlockHitResult hit)) {
+            say("Наведіть приціл на блок.");
+            return 0;
+        }
+        net.minecraft.world.level.block.state.BlockState st = mc.level.getBlockState(hit.getBlockPos());
+        float t = BlockWind.threshold(st);
+        say(t >= BlockWind.NEVER ? "Цей блок вітер не зриває."
+                : String.format(Locale.ROOT, "Блок зривається при %.0f миль/год (%s).", t, BlockWind.efClass(t)));
         return 1;
     }
 

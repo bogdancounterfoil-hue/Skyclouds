@@ -43,6 +43,7 @@ public final class Storms {
         }
     }
 
+    static final float[] EF_MPH = {75.0f, 98.0f, 123.0f, 150.0f, 185.0f, 225.0f};
     private static final int CELL = 600;             // клітка природних штормів, блоків
     private static final int SLOT = 9000;            // часове вікно, тіків
     private static final int RANGE = 5;              // скільки кліток навколо камери перевіряти
@@ -118,6 +119,105 @@ public final class Storms {
                 life *= naturalFactor(time);
             }
             return grow * life;
+        }
+
+        // ---------------------------------------------------------------- торнадо
+        boolean tor;                 // суперкомірка здатна породити торнадо
+        boolean torForced;           // з команди: обов'язково опуститься й не зникне
+        float torEF;                 // цільова сила, EF 0..5
+        float torReach = 1.0f;       // наскільки низько опуститься (1 = до землі; менше = втягнеться назад)
+        float torLife = 4000.0f;     // скільки тіків тримається на землі (природне)
+        float torBegin;              // вік клітини, коли починається обертання
+
+        static final float ROT_RAMP = 1500.0f;    // обертання набирає силу
+        static final float FUN_START = 2100.0f;   // від початку обертання до появи воронки
+        static final float DESCENT = 1400.0f;     // тривалість опускання
+        static final float ROPE = 900.0f;         // як довго воронка втягується назад
+
+        float torAge(float time) {
+            return time - start - torBegin;
+        }
+
+        /** Сила обертання 0..1: стовпи дощу крутяться, під хмарою з'являється диск. */
+        float rot(float time) {
+            if (!tor) return 0.0f;
+            float a = torAge(time);
+            if (a <= 0.0f) return 0.0f;
+            return smooth01(a / ROT_RAMP) * smooth01(amp(time) / 0.3f);
+        }
+
+        /** Накопичений кут обертання (радіани): інтеграл швидкості, тому без ривків. */
+        float rotAngle(float time) {
+            if (!tor) return 0.0f;
+            float a = torAge(time);
+            if (a <= 0.0f) return 0.0f;
+            float x = a / ROT_RAMP;
+            float integ = x < 1.0f ? ROT_RAMP * (x * x * x - 0.5f * x * x * x * x) : ROT_RAMP * 0.5f + (a - ROT_RAMP);
+            return integ * 0.006f;
+        }
+
+        /** Скільки воронки опустилося 0..1; 1 = торкається землі. */
+        float prog(float time) {
+            if (!tor) return 0.0f;
+            float a = torAge(time);
+            if (a <= FUN_START) return 0.0f;
+            float down = smooth01((a - FUN_START) / DESCENT) * torReach;
+            float out = 1.0f;
+            if (!torForced) {
+                float end = FUN_START + DESCENT + (torReach < 0.999f ? 250.0f : torLife);
+                out = 1.0f - smooth01((a - end) / ROPE);
+            }
+            return down * out * smooth01(amp(time) / 0.25f);
+        }
+
+        /** Поточна сила торнадо як число EF (дробове). Природне набирає силу після торкання землі. */
+        float efNow(float time) {
+            if (!tor) return 0.0f;
+            if (torForced) return torEF;
+            float a = torAge(time) - (FUN_START + DESCENT * 0.9f);
+            float e = torEF * (0.30f + 0.70f * smooth01(a / 2400.0f));
+            float p = prog(time);
+            return e * (0.45f + 0.55f * smooth01(p / 0.9f));
+        }
+
+        /** Позиція торнадо в просторі хмар: під опущеною стіною суперкомірки. */
+        float torX(float time) {
+            return cx + (float) Math.cos(ph2) * 0.35f * curRadius(time);
+        }
+
+        float torZ(float time) {
+            return cz + (float) Math.sin(ph2) * 0.35f * curRadius(time);
+        }
+
+        /** Радіус воронки біля землі, блоків. */
+        float torBaseRadius(float time) {
+            float e = efNow(time);
+            float p = prog(time);
+            return (2.5f + 7.5f * e) * (0.35f + 0.65f * smooth01(p));
+        }
+
+        /** Висота низу стіни-хмари над рівнем хмар (від'ємне число: нижче). */
+        float wallBase(float time) {
+            return -drop() - 0.75f * 70.0f * (0.4f + 0.6f * grow(time)) - 8.0f;
+        }
+
+        /** Швидкість вітру в ядрі, миль/год (середина діапазону EF). */
+        float torMph(float time) {
+            float e = Mth.clamp(efNow(time), 0.0f, 5.0f);
+            int i = Math.min(4, (int) e);
+            float f = e - i;
+            float m = EF_MPH[i] + (EF_MPH[i + 1] - EF_MPH[i]) * f;
+            return m * (0.8f + 0.2f * smooth01(prog(time) / 0.9f));
+        }
+
+        /** Вітер, миль/год, на відстані d від осі торнадо (на землі). */
+        float mphAt(float d, float time) {
+            float p = prog(time);
+            if (p < 0.5f) return 0.0f;
+            float peak = torMph(time) * smooth01((p - 0.5f) / 0.45f);
+            float rc = torBaseRadius(time) * 1.2f + 8.0f;
+            if (d <= rc) return peak * (0.25f + 0.75f * d / rc);
+            return peak * (float) Math.pow(rc / d, 1.5);
         }
 
         // ---------------------------------------------------------------- шквальна лінія
@@ -323,6 +423,7 @@ public final class Storms {
     private static int lastGx;
     private static int lastGz;
     private static float lastFreq = -1.0f;
+    private static float lastSev = -1.0f;
 
     private Storms() {}
 
@@ -356,6 +457,29 @@ public final class Storms {
         lastSeen = -1.0f;
         SUMMONED.add(new Cell(nextId++, (float) (worldX - windX), (float) (worldZ - windZ), (float) gameTime,
                 950.0f, 4800.0f, 16000.0f, 3000.0f, ph1, ph2, false, true, 0.16f));
+        dirty = true;
+    }
+
+    /**
+     * Призвати суперкомірку з торнадо заданої сили (EF 0..5). Воно обов'язково опуститься й не зникне,
+     * але все одно виростає із суперкомірки. Стіна-хмара розвернута до гравця: торнадо буде метрів за 700.
+     */
+    public static void summonTornado(int ef, double worldX, double worldZ, double windX, double windZ,
+                                     double towardX, double towardZ, long gameTime) {
+        if (SUMMONED.size() >= 8) {
+            SUMMONED.remove(0);
+        }
+        float ph1 = (float) (Math.random() * 6.2832);
+        float ph2 = (float) Math.atan2(towardZ - worldZ, towardX - worldX);
+        Cell c = new Cell(nextId++, (float) (worldX - windX), (float) (worldZ - windZ), (float) gameTime,
+                950.0f, 4800.0f, 16000.0f, 3000.0f, ph1, ph2, false, true, 0.16f);
+        c.tor = true;
+        c.torForced = true;
+        c.torEF = Mth.clamp(ef, 0, 5);
+        c.torReach = 1.0f;
+        c.torBegin = c.form * 0.40f;
+        lastSeen = -1.0f;
+        SUMMONED.add(c);
         dirty = true;
     }
 
@@ -425,7 +549,8 @@ public final class Storms {
         int key = (int) (time / 20.0f);
         int gx = Mth.floor(camXs / CELL);
         int gz = Mth.floor(camZs / CELL);
-        if (!dirty && key == lastKey && gx == lastGx && gz == lastGz && frequency == lastFreq) {
+        float sev = CloudConfig.NATURAL_SEVERE.get() ? CloudConfig.SEVERE_FREQUENCY.get().floatValue() : 0.0f;
+        if (!dirty && key == lastKey && gx == lastGx && gz == lastGz && frequency == lastFreq && sev == lastSev) {
             return;
         }
         dirty = false;
@@ -433,6 +558,7 @@ public final class Storms {
         lastGx = gx;
         lastGz = gz;
         lastFreq = frequency;
+        lastSev = sev;
 
         for (int i = SUMMONED.size() - 1; i >= 0; i--) {
             if (SUMMONED.get(i).finished(time)) {
@@ -443,6 +569,7 @@ public final class Storms {
         ACTIVE.clear();
         if (natural && frequency > 0.0f && naturalFactor(time) > 0.0f) {
             generateNatural(gx, gz, time, frequency);
+            if (sev > 0.0f) generateSevere(camXs, camZs, time, sev);
         }
         for (int i = 0; i < SUMMONED.size(); i++) {
             Cell c = SUMMONED.get(i);
@@ -472,6 +599,69 @@ public final class Storms {
                     int id = -1 - (int) (rnd(ix, iz, s, 10) * 8000000.0f);
                     ACTIVE.add(new Cell(id, cx, cz, start, radius, size.form * v, size.hold * v, size.die * v,
                             rnd(ix, iz, s, 8) * 6.2832f, rnd(ix, iz, s, 9) * 6.2832f, true, false, size.rate));
+                }
+            }
+        }
+    }
+
+    private static final int SEV_CELL = 1500;       // клітка природних суперкомірок і шквалів
+    private static final int SEV_SLOT = 24000;      // їх часове вікно (20 хвилин)
+    private static final int SEV_RANGE = 3;
+
+    /**
+     * Природні суперкомірки (з торнадо або без) і шквальні лінії. Усе рахується з хешу клітки й слоту,
+     * тому однакове в кожному кадрі й після перезаходу. Ймовірність у клітки за слот ~ 0.10 * частота.
+     */
+    private static void generateSevere(float camXs, float camZs, float time, float freq) {
+        int gx = Mth.floor(camXs / SEV_CELL);
+        int gz = Mth.floor(camZs / SEV_CELL);
+        int slot0 = (int) Math.floorDiv((long) time, (long) SEV_SLOT);
+        for (int s = slot0 - 2; s <= slot0; s++) {
+            for (int ix = gx - SEV_RANGE; ix <= gx + SEV_RANGE; ix++) {
+                for (int iz = gz - SEV_RANGE; iz <= gz + SEV_RANGE; iz++) {
+                    if (rnd(ix, iz, s, 21) > 0.10f * freq) continue;
+                    float start = (s + rnd(ix, iz, s, 22)) * SEV_SLOT;
+                    float v = 0.75f + 0.5f * rnd(ix, iz, s, 23);
+                    boolean sup = rnd(ix, iz, s, 24) < 0.5f;
+                    float cx = (ix + rnd(ix, iz, s, 25)) * SEV_CELL;
+                    float cz = (iz + rnd(ix, iz, s, 26)) * SEV_CELL;
+                    int id = -9000000 - (int) (rnd(ix, iz, s, 27) * 8000000.0f);
+                    float ph1 = rnd(ix, iz, s, 28) * 6.2832f;
+                    float ph2 = rnd(ix, iz, s, 29) * 6.2832f;
+                    Cell c;
+                    if (sup) {
+                        float form = 4800.0f * v;
+                        float hold = 16000.0f * v;
+                        float die = 3000.0f * v;
+                        if (time < start - 40.0f || time > start + form + hold + die) continue;
+                        float radius = 950.0f * (0.85f + 0.3f * rnd(ix, iz, s, 30));
+                        c = new Cell(id, cx, cz, start, radius, form, hold, die, ph1, ph2, true, true, 0.16f);
+                        // чи породить ця суперкомірка торнадо, яке і наскільки низько
+                        if (rnd(ix, iz, s, 31) < 0.85f) {
+                            c.tor = true;
+                            c.torBegin = form * (0.50f + 0.15f * rnd(ix, iz, s, 32));
+                            c.torReach = rnd(ix, iz, s, 33) < 0.55f ? 1.0f : 0.35f + 0.55f * rnd(ix, iz, s, 34);
+                            float r = rnd(ix, iz, s, 35);
+                            c.torEF = r < 0.40f ? 0 : (r < 0.68f ? 1 : (r < 0.84f ? 2 : (r < 0.93f ? 3 : (r < 0.98f ? 4 : 5))));
+                            c.torLife = 1500.0f + 7500.0f * rnd(ix, iz, s, 36);
+                        }
+                    } else {
+                        float p = rnd(ix, iz, s, 37);
+                        int stage = p < 0.30f ? 1 : (p < 0.70f ? 2 : 3);
+                        float hold = (stage <= 1 ? 14000.0f : (stage == 2 ? 22000.0f : 26000.0f)) * v;
+                        float form = 3600.0f * v;
+                        float die = 3000.0f * v;
+                        if (time < start - 40.0f || time > start + form + hold + die) continue;
+                        c = new Cell(id, cx, cz, start, 2000.0f, form, hold, die, 0.0f, 0.0f, true, false,
+                                stage <= 1 ? 0.0f : (stage == 2 ? 0.10f : 0.16f));
+                        c.sq = true;
+                        c.stage = stage;
+                        float a = rnd(ix, iz, s, 38) * 6.2832f;
+                        c.nx = (float) Math.cos(a);
+                        c.nz = (float) Math.sin(a);
+                        c.advance(time);
+                    }
+                    ACTIVE.add(c);
                 }
             }
         }
@@ -531,6 +721,17 @@ public final class Storms {
                 continue;
             }
             if (!c.sup) continue;
+            if (c.tor) {
+                float tp = c.prog(time);
+                if (tp > 0.55f) {
+                    float tdx = xs - c.torX(time);
+                    float tdz = zs - c.torZ(time);
+                    float td = Mth.sqrt(tdx * tdx + tdz * tdz);
+                    float reach = 220.0f + c.torBaseRadius(time) * 8.0f;
+                    float tv = (1.0f - smooth01(td / reach)) * smooth01((tp - 0.55f) / 0.4f);
+                    if (tv > best) best = tv;
+                }
+            }
             float amp = c.amp(time);
             if (amp <= 0.01f) continue;
             float dx = xs - c.cx;
@@ -561,6 +762,20 @@ public final class Storms {
             Cell c = ACTIVE.get(i);
             if (!c.sq || c.stage < 3) continue;
             float v = c.sqDamageAt(xs, zs, time);
+            if (v > best) best = v;
+        }
+        return best;
+    }
+
+    /** Миль/год вітру торнадо в точці простору хмар (0, якщо торнадо поруч немає). */
+    static float tornadoMph(float xs, float zs, float time) {
+        float best = 0.0f;
+        for (int i = 0; i < ACTIVE.size(); i++) {
+            Cell c = ACTIVE.get(i);
+            if (!c.tor) continue;
+            float dx = xs - c.torX(time);
+            float dz = zs - c.torZ(time);
+            float v = c.mphAt(Mth.sqrt(dx * dx + dz * dz), time);
             if (v > best) best = v;
         }
         return best;
