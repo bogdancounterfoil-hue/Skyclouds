@@ -142,8 +142,18 @@ final class SupercellRenderer {
         out[2] = rr * (float) Math.sin(ang) + dz * tilt;
     }
 
+    private static final java.util.HashMap<Integer, Float> WALL_Y = new java.util.HashMap<>();
+    private static float cloudBaseNow = 150.0f;
+
+    /** Світова висота низу хмари під торнадо (з останньої перебудови меша). */
+    static float wallY(int id, float fallback) {
+        Float y = WALL_Y.get(id);
+        return y != null ? y : fallback;
+    }
+
     static void render(Vec3 cam, float partial, float time, int cloudBase, float shadeR, float shadeG,
                        float shadeB, Matrix4f modelView, Matrix4f projection) {
+        cloudBaseNow = cloudBase;
         List<Storms.Cell> list = new ArrayList<>();
         for (int i = 0; i < Storms.activeSize(); i++) {
             Storms.Cell c = Storms.active(i);
@@ -224,6 +234,8 @@ final class SupercellRenderer {
         float wdx = len > 1.0e-6 ? (float) (vx / len) : 1.0f;
         float wdz = len > 1.0e-6 ? (float) (vz / len) : 0.0f;
 
+        float wallBest = 1.0e30f;
+        float wallLow = 0.0f;
         int rows = NR + 1;
         int cols = NA + 1;
         float[] px = new float[rows * cols];
@@ -287,9 +299,29 @@ final class SupercellRenderer {
                     pouch = Storms.smooth01((pn - 0.48f) / 0.28f);
                     float wcx = (float) Math.cos(c.ph2) * 0.35f * R;
                     float wcz = (float) Math.sin(c.ph2) * 0.35f * R;
-                    float wd = ((lx - wcx) * (lx - wcx) + (lz - wcz) * (lz - wcz)) / (0.22f * R * 0.22f * R);
+                    if (c.tor) {
+                        // стіна-хмара йде за торнадо, а не стоїть на місці
+                        wcx = c.torX(time) - c.cx;
+                        wcz = c.torZ(time) - c.cz;
+                    }
+                    float ux = px[idx] - wcx;
+                    float uz = pz[idx] - wcz;
+                    float wd = (ux * ux + uz * uz) / (0.22f * R * 0.22f * R);
                     float wallDip = 70.0f * (float) Math.exp(-wd) * (0.4f + 0.6f * c.grow(time));
-                    py[idx] -= baseW * ((pouch * 42.0f + pn2 * 14.0f) * (0.3f + 0.7f * c.grow(time)) + wallDip);
+                    float calm = 1.0f;
+                    if (c.tor) {
+                        // під диском низ хмари гладкий, щоб диск сидів рівно на ній
+                        float rr2 = (ux * ux + uz * uz) / (200.0f * 200.0f);
+                        calm = 1.0f - c.rot(time) * (float) Math.exp(-rr2);
+                    }
+                    py[idx] -= baseW * ((pouch * 42.0f + pn2 * 14.0f) * calm * (0.3f + 0.7f * c.grow(time)) + wallDip);
+                    if (c.tor && baseW > 0.5f) {
+                        float dd = ux * ux + uz * uz;
+                        if (dd < wallBest) {
+                            wallBest = dd;
+                            wallLow = py[idx];
+                        }
+                    }
                     pouch = Mth.clamp(pouch + wallDip / 90.0f, 0.0f, 1.0f) * baseW;
                 }
 
@@ -305,6 +337,9 @@ final class SupercellRenderer {
             }
         }
 
+        if (c.tor) {
+            WALL_Y.put(c.id, Float.valueOf(cloudBaseNow - c.drop() + wallLow));
+        }
         BufferBuilder bb = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
         for (int i = 0; i < NR; i++) {
             for (int j = 0; j < NA; j++) {

@@ -17,17 +17,21 @@ import net.neoforged.neoforge.client.event.ViewportEvent;
 public final class StormFog {
     private static final float TARGET_FAR = 36.0f;   // дальність видимості в повну зливу, блоків
     private static float factor;
+    private static float brown;
 
     private StormFog() {}
 
     /** Викликається раз на кадр: target 0..1 це бажана сила серпанку, змінюється плавно. */
-    static void update(float target) {
+    static void update(float target, float dust) {
         factor += (target - factor) * 0.04f;
         if (factor < 0.002f) factor = 0.0f;
+        brown += (dust - brown) * 0.04f;
+        if (brown < 0.002f) brown = 0.0f;
     }
 
     static void reset() {
         factor = 0.0f;
+        brown = 0.0f;
     }
 
     /** У зливі туман темно-сірий, а не блакитний: крізь нього майже нічого не видно. */
@@ -38,9 +42,14 @@ public final class StormFog {
         float avg = (event.getRed() + event.getGreen() + event.getBlue()) / 3.0f;
         float lum = Mth.clamp(avg / 0.7f, 0.2f, 1.0f);
         float gray = 0.26f * lum;
-        event.setRed(Mth.lerp(t, event.getRed(), gray));
-        event.setGreen(Mth.lerp(t, event.getGreen(), gray * 1.02f));
-        event.setBlue(Mth.lerp(t, event.getBlue(), gray * 1.10f));
+        float b = Mth.clamp(brown * 1.3f, 0.0f, 1.0f);
+        // біля торнадо серпанок коричневий від пилюки
+        float tr = Mth.lerp(b, gray, 0.46f * lum);
+        float tg = Mth.lerp(b, gray * 1.02f, 0.37f * lum);
+        float tb = Mth.lerp(b, gray * 1.10f, 0.27f * lum);
+        event.setRed(Mth.lerp(t, event.getRed(), tr));
+        event.setGreen(Mth.lerp(t, event.getGreen(), tg));
+        event.setBlue(Mth.lerp(t, event.getBlue(), tb));
     }
 
     @SubscribeEvent
@@ -50,8 +59,9 @@ public final class StormFog {
         if (Minecraft.getInstance().level == null) return;
         if (event.getType() != FogType.NONE) return;
         float far = event.getFarPlaneDistance();
-        if (far <= TARGET_FAR) return;
-        float nf = far + (TARGET_FAR - far) * factor;
+        float target = TARGET_FAR - 16.0f * Mth.clamp(brown, 0.0f, 1.0f);   // у пилюці торнадо видно ще менше
+        if (far <= target) return;
+        float nf = far + (target - far) * factor;
         event.setFarPlaneDistance(nf);
         event.setNearPlaneDistance(Math.min(event.getNearPlaneDistance(), nf * 0.1f));
         // без cancel NeoForge ігнорує змінені значення туману

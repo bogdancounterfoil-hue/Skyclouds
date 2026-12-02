@@ -110,7 +110,10 @@ public final class CloudRenderer {
         float camXs = (float) (cam.x - wx);
         float camZs = (float) (cam.z - wz);
         Wind.setBoost(Storms.windBoost(camXs, camZs, time));
-        StormFog.update(cam.y < height ? Storms.fogFactor(camXs, camZs, time) : 0.0f);
+        Storms.tornadoField(camXs, camZs, time);
+        Wind.setTornado(Storms.torWindX, Storms.torWindZ);
+        float rainFog = cam.y < height ? Storms.fogFactor(camXs, camZs, time) : 0.0f;
+        StormFog.update(Math.max(rainFog, Storms.torFog), Storms.torFog);
 
         if (!NEAR.has && !FAR.has && !HorizonRenderer.has() && Storms.activeSize() == 0) return;
 
@@ -150,8 +153,6 @@ public final class CloudRenderer {
         SupercellRenderer.render(cam, partial, time, height, r, g, b, modelView, projection);
         RenderSystem.depthMask(true);
         SquallRenderer.render(cam, partial, time, height, r, g, b, modelView, projection);
-        RenderSystem.depthMask(true);
-        TornadoRenderer.render(cam, partial, time, height, r, g, b, modelView, projection);
 
         // шари хмар без запису глибини: напівпрозорі квадрати не перекривають один одного дірками
         RenderSystem.depthMask(false);
@@ -164,6 +165,8 @@ public final class CloudRenderer {
             RenderSystem.setShaderColor(r2, g2, b2, 1.0f);
             RainShafts.render(cam, partial, time, height, level.getSeaLevel() - 20, modelView, projection);
         }
+        RenderSystem.depthMask(true);
+        TornadoRenderer.render(cam, partial, time, height, r, g, b, modelView, projection);
         if (CloudConfig.LIGHTNING.get()) {
             Lightning.render(cam, partial, height, modelView, projection);
         }

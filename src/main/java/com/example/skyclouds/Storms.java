@@ -43,6 +43,86 @@ public final class Storms {
         }
     }
 
+    // торнадо повільно відстає від хмари: зсув відносно центру клітини {x, z, тік, швидкість x, швидкість z}
+    private static final java.util.HashMap<Integer, float[]> DRIFT = new java.util.HashMap<>();
+
+    static float driftX(int id, float time) {
+        float[] d = DRIFT.get(id);
+        return d == null ? 0.0f : d[0] + d[3] * (time - d[2]);
+    }
+
+    static float driftZ(int id, float time) {
+        float[] d = DRIFT.get(id);
+        return d == null ? 0.0f : d[1] + d[4] * (time - d[2]);
+    }
+
+    /** Раз на тік: торнадо їде повільніше за хмару (половина швидкості вітру), але не далі 0.45 радіуса від центру. */
+    static void driftTick(Cell c, float time, double velX, double velZ) {
+        float[] d = DRIFT.get(c.id);
+        if (d == null) {
+            d = new float[5];
+            d[2] = time;
+            DRIFT.put(c.id, d);
+        }
+        float dt = time - d[2];
+        d[0] += d[3] * dt;
+        d[1] += d[4] * dt;
+        d[2] = time;
+        d[3] = (float) (-0.5 * velX);
+        d[4] = (float) (-0.5 * velZ);
+        float lim = 0.45f * c.radius;
+        float len = Mth.sqrt(d[0] * d[0] + d[1] * d[1]);
+        if (len > lim) {
+            d[0] *= lim / len;
+            d[1] *= lim / len;
+            d[3] = 0.0f;
+            d[4] = 0.0f;
+        }
+    }
+
+    // вітер і запилення біля торнадо (результат tornadoField)
+    static float torWindX;
+    static float torWindZ;
+    static float torFog;
+
+    /**
+     * Місцевий вітер торнадо (блоків за тік) і запилення 0..1 у точці простору хмар.
+     * Вітер крутиться проти годинникової стрілки й тягне всередину, тож напрямок залежить від того,
+     * де гравець відносно торнадо.
+     */
+    static void tornadoField(float xs, float zs, float time) {
+        torWindX = 0.0f;
+        torWindZ = 0.0f;
+        torFog = 0.0f;
+        float bestW = 0.0f;
+        for (int i = 0; i < ACTIVE.size(); i++) {
+            Cell c = ACTIVE.get(i);
+            if (!c.tor) continue;
+            float p = c.prog(time);
+            if (p < 0.3f) continue;
+            float dx = xs - c.torX(time);
+            float dz = zs - c.torZ(time);
+            float d = Math.max(1.0f, Mth.sqrt(dx * dx + dz * dz));
+            float rb = c.torBaseRadius(time);
+            float gate = smooth01((p - 0.3f) / 0.6f);
+            float reach = 260.0f + rb * 12.0f;
+            float env = 1.0f - smooth01(d / reach);
+            float w = gate * env * Math.min(0.8f, c.torMph(time) * 0.0075f);
+            if (w > bestW) {
+                bestW = w;
+                float inv = 1.0f / d;
+                float near = 1.0f - smooth01(d / (reach * 0.5f));
+                float tang = 0.55f + 0.35f * near;
+                float in = 0.75f - 0.35f * near;
+                torWindX = w * (-dz * inv * tang - dx * inv * in);
+                torWindZ = w * (dx * inv * tang - dz * inv * in);
+            }
+            float fr = 110.0f + rb * 10.0f + c.torMph(time) * 0.6f;
+            float f = gate * (1.0f - smooth01(d / fr));
+            if (f > torFog) torFog = f;
+        }
+    }
+
     static final float[] EF_MPH = {75.0f, 98.0f, 123.0f, 150.0f, 185.0f, 225.0f};
     private static final int CELL = 600;             // клітка природних штормів, блоків
     private static final int SLOT = 9000;            // часове вікно, тіків
@@ -182,18 +262,18 @@ public final class Storms {
 
         /** Позиція торнадо в просторі хмар: під опущеною стіною суперкомірки. */
         float torX(float time) {
-            return cx + (float) Math.cos(ph2) * 0.35f * curRadius(time);
+            return cx + (float) Math.cos(ph2) * 0.35f * curRadius(time) + driftX(id, time);
         }
 
         float torZ(float time) {
-            return cz + (float) Math.sin(ph2) * 0.35f * curRadius(time);
+            return cz + (float) Math.sin(ph2) * 0.35f * curRadius(time) + driftZ(id, time);
         }
 
         /** Радіус воронки біля землі, блоків. */
         float torBaseRadius(float time) {
             float e = efNow(time);
             float p = prog(time);
-            return (2.5f + 7.5f * e) * (0.35f + 0.65f * smooth01(p));
+            return (1.5f + 0.9f * e) * (0.35f + 0.65f * smooth01(p));   // rope: тонкий канат
         }
 
         /** Висота низу стіни-хмари над рівнем хмар (від'ємне число: нижче). */
@@ -523,6 +603,7 @@ public final class Storms {
     }
 
     public static void clear() {
+        DRIFT.clear();
         SUMMONED.clear();
         ACTIVE.clear();
         killTime = -1.0f;
@@ -610,7 +691,7 @@ public final class Storms {
 
     /**
      * Природні суперкомірки (з торнадо або без) і шквальні лінії. Усе рахується з хешу клітки й слоту,
-     * тому однакове в кожному кадрі й після перезаходу. Ймовірність у клітки за слот ~ 0.10 * частота.
+     * тому однакове в кожному кадрі й після перезаходу. Ймовірність у клітки за слот ~ 0.05 * частота.
      */
     private static void generateSevere(float camXs, float camZs, float time, float freq) {
         int gx = Mth.floor(camXs / SEV_CELL);
@@ -619,10 +700,10 @@ public final class Storms {
         for (int s = slot0 - 2; s <= slot0; s++) {
             for (int ix = gx - SEV_RANGE; ix <= gx + SEV_RANGE; ix++) {
                 for (int iz = gz - SEV_RANGE; iz <= gz + SEV_RANGE; iz++) {
-                    if (rnd(ix, iz, s, 21) > 0.10f * freq) continue;
+                    if (rnd(ix, iz, s, 21) > 0.05f * freq) continue;
                     float start = (s + rnd(ix, iz, s, 22)) * SEV_SLOT;
                     float v = 0.75f + 0.5f * rnd(ix, iz, s, 23);
-                    boolean sup = rnd(ix, iz, s, 24) < 0.5f;
+                    boolean sup = rnd(ix, iz, s, 24) < 0.4f;
                     float cx = (ix + rnd(ix, iz, s, 25)) * SEV_CELL;
                     float cz = (iz + rnd(ix, iz, s, 26)) * SEV_CELL;
                     int id = -9000000 - (int) (rnd(ix, iz, s, 27) * 8000000.0f);

@@ -32,13 +32,26 @@ public final class Wind {
     public static double localX() {
         double len = Math.sqrt(velX * velX + velZ * velZ);
         double dx = len > 1.0e-6 ? velX / len : 1.0;
-        return velX * (1.0 + 2.0 * boost) + dx * 0.22 * boost;
+        return velX * (1.0 + 2.0 * boost) + dx * 0.22 * boost + torX;
     }
 
     public static double localZ() {
         double len = Math.sqrt(velX * velX + velZ * velZ);
         double dz = len > 1.0e-6 ? velZ / len : 0.0;
-        return velZ * (1.0 + 2.0 * boost) + dz * 0.22 * boost;
+        return velZ * (1.0 + 2.0 * boost) + dz * 0.22 * boost + torZ;
+    }
+
+    private static double torX;     // вітер торнадо біля гравця (блоків за тік), плавно
+    private static double torZ;
+
+    /** Вітер торнадо: напрямок залежить від положення гравця відносно воронки. */
+    public static void setTornado(double x, double z) {
+        torX += (x - torX) * 0.06;
+        torZ += (z - torZ) * 0.06;
+    }
+
+    public static double boost() {
+        return boost;
     }
 
     /** Просуває вітер до поточного тіка гри. Викликати раз на кадр. */

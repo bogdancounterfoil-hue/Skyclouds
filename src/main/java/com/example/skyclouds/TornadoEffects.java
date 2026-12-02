@@ -15,6 +15,11 @@ import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.core.BlockPos;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.util.Mth;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
@@ -42,7 +47,7 @@ import java.util.HashMap;
  */
 @EventBusSubscriber(modid = SkyCloudsMod.MOD_ID, value = Dist.CLIENT)
 public final class TornadoEffects {
-    private static final int MAX = 220;           // кубиків-уламків одночасно
+    private static final int MAX = 360;           // кубиків-уламків одночасно
     private static final int RECORDS_MAX = 80000; // скільки змін пам'ятаємо
     private static final float VIEW = 150.0f;     // далі цієї відстані від гравця блоки не чіпаємо
 
@@ -68,6 +73,12 @@ public final class TornadoEffects {
     private static final int[] AGE = new int[MAX];
     private static final int[] LIFE = new int[MAX];
     private static final int[] CELL = new int[MAX];
+    private static final int[] TYPE = new int[MAX];     // 0 блок, 1 патичок, 2 пилюка
+    private static TextureAtlasSprite logSprite;
+    private static TextureAtlasSprite dustSprite;
+    private static final ArrayList<float[]> TRAIL = new ArrayList<>();   // {x, z, радіус}
+    private static final HashMap<Integer, float[]> LAST_TRAIL = new HashMap<>();
+    private static int trailCursor;
     private static final int[] COLOR = new int[MAX];
     private static final TextureAtlasSprite[] SPRITE = new TextureAtlasSprite[MAX];
     private static int count;
@@ -98,6 +109,8 @@ public final class TornadoEffects {
     static void clear() {
         count = 0;
         GROUND.clear();
+        logSprite = null;
+        dustSprite = null;
         if (buffer != null) {
             buffer.close();
             buffer = null;
@@ -112,8 +125,7 @@ public final class TornadoEffects {
 
     /** Коливання кінчика воронки (так само рахує і рендер). */
     static float sway(Storms.Cell c, float time, float rbase, boolean z) {
-        float amp = 0.8f + rbase * 0.9f;
-        return z ? amp * (float) Math.cos(time * 0.013f + c.id * 0.7f) : amp * (float) Math.sin(time * 0.018f + c.id);
+        return z ? 6.0f * (float) Math.cos(time * 0.0033f + c.id * 0.7f) : 6.0f * (float) Math.sin(time * 0.004f + c.id);
     }
 
     @SubscribeEvent
@@ -125,6 +137,8 @@ public final class TornadoEffects {
         long now = level.getGameTime();
         if (lastTime >= 0L && now < lastTime - 100L) {
             RECORDS.clear();
+            TRAIL.clear();
+            LAST_TRAIL.clear();
             cursor = 0;
             count = 0;
             GROUND.clear();
@@ -143,6 +157,7 @@ public final class TornadoEffects {
         for (int i = 0; i < Storms.activeSize(); i++) {
             Storms.Cell c = Storms.active(i);
             if (!c.tor) continue;
+            if (c.rot(time) > 0.02f) Storms.driftTick(c, time, Wind.velX(), Wind.velZ());
             float prog = c.prog(time);
             if (prog <= 0.0f) continue;
             float rbase = Math.max(c.torBaseRadius(time), 0.8f);
@@ -160,20 +175,50 @@ public final class TornadoEffects {
             if (!CloudConfig.TORNADO_DAMAGE.get() || prog < 0.97f) continue;
             double cx = wx + sway(c, time, rbase, false);
             double cz = wz + sway(c, time, rbase, true);
+            addTrail(c, cx, cz, rbase);
             double ddx = cx - px;
             double ddz = cz - pz;
             double pd = Math.sqrt(ddx * ddx + ddz * ddz);
             if (pd > VIEW + 140.0) continue;
-            scour(level, c, cx, cz, time, rbase, px, pz);
+            scour(level, cx, cz, rbase * 1.6f + 3.0f, 14, px, pz);
             wind(mc, level, c, cx, cz, time, px, pz, now);
+            ambient(mc, level, c, cx, cz, time, rbase);
+            pull(mc, level, c, cx, cz, time, rbase, now);
+        }
+        trailTick(level, px, pz);
+    }
+
+    /** Слід запам'ятовується, щоб трава стала землею й там, де чанки завантажаться пізніше. */
+    private static void addTrail(Storms.Cell c, double x, double z, float rbase) {
+        float[] last = LAST_TRAIL.get(c.id);
+        if (last != null) {
+            float dx = (float) x - last[0];
+            float dz = (float) z - last[1];
+            if (dx * dx + dz * dz < 25.0f) return;
+        }
+        LAST_TRAIL.put(c.id, new float[] {(float) x, (float) z});
+        TRAIL.add(new float[] {(float) x, (float) z, rbase * 1.6f + 3.0f});
+        if (TRAIL.size() > 6000) {
+            TRAIL.remove(0);
+            if (trailCursor > 0) trailCursor--;
+        }
+    }
+
+    private static void trailTick(ClientLevel level, double px, double pz) {
+        int n = TRAIL.size();
+        if (n == 0) return;
+        for (int k = 0; k < 16; k++) {
+            if (trailCursor >= n) trailCursor = 0;
+            float[] t = TRAIL.get(trailCursor++);
+            if (Math.abs(t[0] - px) > VIEW + 20.0 || Math.abs(t[1] - pz) > VIEW + 20.0) continue;
+            scour(level, t[0], t[1], t[2], 5, px, pz);
         }
     }
 
     /** Слід: трава під торнадо стає землею, дрібні рослини зникають. */
-    private static void scour(ClientLevel level, Storms.Cell c, double cx, double cz, float time, float rbase,
+    private static void scour(ClientLevel level, double cx, double cz, float rs, int samples,
                               double px, double pz) {
-        float rs = rbase * 1.6f + 3.0f;
-        for (int s = 0; s < 14; s++) {
+        for (int s = 0; s < samples; s++) {
             double a = Math.random() * 6.2831853;
             double r = Math.sqrt(Math.random()) * rs;
             double x = cx + Math.cos(a) * r;
@@ -255,6 +300,105 @@ public final class TornadoEffects {
         }
     }
 
+    private static TextureAtlasSprite sprite(Minecraft mc, Block b) {
+        return mc.getBlockRenderer().getBlockModelShaper().getParticleIcon(b.defaultBlockState());
+    }
+
+    /** Патички й коричнева пилюка, що літають навколо торнадо. */
+    private static void ambient(Minecraft mc, ClientLevel level, Storms.Cell c, double cx, double cz, float time,
+                                float rbase) {
+        if (logSprite == null) logSprite = sprite(mc, Blocks.OAK_LOG);
+        if (dustSprite == null) dustSprite = sprite(mc, Blocks.COARSE_DIRT);
+        Float gy = GROUND.get(c.id);
+        float g = gy != null ? gy : (float) mc.player.getY();
+        float rc = rbase * 1.2f + 8.0f;
+        float mph = c.torMph(time);
+        int dust = 3 + (int) (mph / 60.0f);
+        for (int k = 0; k < dust + 1; k++) {
+            boolean stick = k == 0 && Math.random() < 0.7;
+            double a = Math.random() * 6.2831853;
+            double r = rc * (0.3 + Math.random() * 1.6);
+            float x = (float) (cx + Math.cos(a) * r);
+            float z = (float) (cz + Math.sin(a) * r);
+            if (count >= MAX) remove(0);
+            int i = count++;
+            X[i] = PX[i] = SX[i] = x;
+            Y[i] = PY[i] = SY[i] = g + (float) Math.random() * 2.0f;
+            Z[i] = PZ[i] = SZ[i] = z;
+            CELL[i] = c.id;
+            ANG[i] = (float) a;
+            RAD0[i] = (float) r;
+            ORB[i] = rc * 0.5f + (float) Math.random() * (rc * 1.6f + 6.0f);
+            TYPE[i] = stick ? 1 : 2;
+            RISE[i] = stick ? 0.30f + (float) Math.random() * 0.30f : 0.12f + (float) Math.random() * 0.25f;
+            SIZE[i] = stick ? 0.45f + (float) Math.random() * 0.45f : 0.12f + (float) Math.random() * 0.18f;
+            YAW[i] = (float) (Math.random() * 6.28);
+            SPIN[i] = (float) (Math.random() - 0.5) * 0.5f;
+            AGE[i] = 0;
+            LIFE[i] = stick ? 60 + (int) (Math.random() * 80) : 50 + (int) (Math.random() * 60);
+            SPRITE[i] = stick ? logSprite : dustSprite;
+            COLOR[i] = stick ? 0xFFFFFF : 0xE0C8A8;
+        }
+    }
+
+    /** Торнадо затягує гравця й мобів, що стоять під відкритим небом (у творчості й спостерігачі не чіпаються). */
+    private static void pull(Minecraft mc, ClientLevel level, Storms.Cell c, double cx, double cz, float time,
+                             float rbase, long now) {
+        float rc = rbase * 1.2f + 8.0f;
+        float reach = rc * 4.0f + 25.0f;
+        Player pl = mc.player;
+        if (!pl.isCreative() && !pl.isSpectator() && level.canSeeSky(pl.blockPosition())) {
+            double[] f = force(c, cx, cz, pl.getX(), pl.getZ(), time, rc, reach);
+            if (f != null) {
+                Vec3 v = pl.getDeltaMovement();
+                double vx = Math.max(-0.9, Math.min(0.9, v.x + f[0]));
+                double vz = Math.max(-0.9, Math.min(0.9, v.z + f[1]));
+                double vy = Math.min(0.7, v.y + f[2]);
+                pl.setDeltaMovement(vx, vy, vz);
+            }
+        }
+        if (now % 2L != 0L) return;
+        MinecraftServer server = mc.getSingleplayerServer();
+        if (server == null) return;
+        final double fcx = cx;
+        final double fcz = cz;
+        final float fr = rc;
+        final float freach = reach;
+        final float ftime = time;
+        final double gyy = pl.getY();
+        server.execute(() -> {
+            ServerLevel sl = server.getLevel(level.dimension());
+            if (sl == null) return;
+            AABB box = new AABB(fcx - freach, gyy - 80.0, fcz - freach, fcx + freach, gyy + 140.0, fcz + freach);
+            for (LivingEntity e : sl.getEntitiesOfClass(LivingEntity.class, box)) {
+                if (e instanceof Player || !e.isAlive()) continue;
+                if (!sl.canSeeSky(e.blockPosition())) continue;
+                double[] f = force(c, fcx, fcz, e.getX(), e.getZ(), ftime, fr, freach);
+                if (f == null) continue;
+                Vec3 v = e.getDeltaMovement();
+                e.setDeltaMovement(Math.max(-0.9, Math.min(0.9, v.x + f[0] * 2.0)), Math.min(0.7, v.y + f[2] * 2.0),
+                        Math.max(-0.9, Math.min(0.9, v.z + f[1] * 2.0)));
+                e.hurtMarked = true;
+            }
+        });
+    }
+
+    /** Сила, що діє за тік на тіло на (x, z): всередину, по колу проти годинникової стрілки і вгору. */
+    private static double[] force(Storms.Cell c, double cx, double cz, double x, double z, float time,
+                                  float rc, float reach) {
+        double dx = cx - x;
+        double dz = cz - z;
+        double d = Math.sqrt(dx * dx + dz * dz);
+        if (d > reach || d < 0.01) return null;
+        float mph = c.mphAt((float) d, time);
+        float s = Storms.smooth01((mph - 55.0f) / 110.0f);
+        if (s <= 0.0f) return null;
+        double nx = dx / d;
+        double nz = dz / d;
+        double up = d < rc * 2.5 ? 0.05 * s : 0.01 * s;
+        return new double[] {nx * 0.035 * s + nz * 0.05 * s, nz * 0.035 * s - nx * 0.05 * s, up};
+    }
+
     /**
      * Блок відкритий вітру: поруч є повітря, з якого видно небо. Тому ґрунт під землею, стіни підземного
      * бункера та все під товстим дахом у безпеці; зривається лише зовнішня оболонка.
@@ -302,6 +446,7 @@ public final class TornadoEffects {
         Y[i] = PY[i] = SY[i] = y;
         Z[i] = PZ[i] = SZ[i] = z;
         CELL[i] = c.id;
+        TYPE[i] = 0;
         float dx = x - tcx;
         float dz = z - tcz;
         ANG[i] = (float) Math.atan2(dz, dx);
@@ -325,7 +470,7 @@ public final class TornadoEffects {
             SX[i] = SX[l]; SY[i] = SY[l]; SZ[i] = SZ[l];
             ANG[i] = ANG[l]; RAD0[i] = RAD0[l]; ORB[i] = ORB[l]; RISE[i] = RISE[l];
             SIZE[i] = SIZE[l]; YAW[i] = YAW[l]; SPIN[i] = SPIN[l];
-            AGE[i] = AGE[l]; LIFE[i] = LIFE[l]; CELL[i] = CELL[l]; COLOR[i] = COLOR[l]; SPRITE[i] = SPRITE[l];
+            AGE[i] = AGE[l]; LIFE[i] = LIFE[l]; CELL[i] = CELL[l]; TYPE[i] = TYPE[l]; COLOR[i] = COLOR[l]; SPRITE[i] = SPRITE[l];
         }
         count--;
     }
@@ -379,7 +524,12 @@ public final class TornadoEffects {
             float z = Mth.lerp(partial, PZ[i], Z[i]) - (float) cam.z;
             float fade = Mth.clamp((LIFE[i] - AGE[i]) / 20.0f, 0.0f, 1.0f);
             float s = SIZE[i] * (0.3f + 0.7f * fade);
-            SquallDamage.cube(bb, x, y, z, s, YAW[i] + SPIN[i] * partial, YAW[i] * 0.7f, COLOR[i], SPRITE[i]);
+            if (TYPE[i] == 1) {
+                box(bb, x, y, z, 0.05f * fade, 0.05f * fade, SIZE[i] * (0.3f + 0.7f * fade), YAW[i] + SPIN[i] * partial,
+                        YAW[i] * 0.9f, COLOR[i], SPRITE[i]);
+            } else {
+                SquallDamage.cube(bb, x, y, z, s, YAW[i] + SPIN[i] * partial, YAW[i] * 0.7f, COLOR[i], SPRITE[i]);
+            }
             n++;
         }
         if (n == 0) return;
@@ -396,5 +546,38 @@ public final class TornadoEffects {
         buffer.drawWithShader(mv, proj, RenderSystem.getShader());
         VertexBuffer.unbind();
         RenderSystem.setShader(GameRenderer::getPositionColorShader);
+    }
+
+    private static final float[] BX = new float[8];
+    private static final float[] BY = new float[8];
+    private static final float[] BZ = new float[8];
+    private static final int[][] BF = {{0, 1, 3, 2}, {4, 6, 7, 5}, {0, 4, 5, 1}, {2, 3, 7, 6}, {0, 2, 6, 4}, {1, 5, 7, 3}};
+
+    /** Довгий вузький брусок (патичок) із півосями hx, hy, hz, повернутий на yaw навколо Y і pitch навколо X. */
+    private static void box(BufferBuilder bb, float x, float y, float z, float hx, float hy, float hz, float yaw,
+                            float pitch, int rgb, TextureAtlasSprite spr) {
+        float cy = (float) Math.cos(yaw);
+        float sy = (float) Math.sin(yaw);
+        float cp = (float) Math.cos(pitch);
+        float sp = (float) Math.sin(pitch);
+        for (int i = 0; i < 8; i++) {
+            float lx = (i & 1) == 0 ? -hx : hx;
+            float ly = (i & 2) == 0 ? -hy : hy;
+            float lz = (i & 4) == 0 ? -hz : hz;
+            float y1 = ly * cp - lz * sp;
+            float z1 = ly * sp + lz * cp;
+            BX[i] = x + lx * cy + z1 * sy;
+            BY[i] = y + y1;
+            BZ[i] = z + (-lx * sy + z1 * cy);
+        }
+        int c = 0xFF000000 | rgb;
+        for (int f = 0; f < 6; f++) {
+            for (int k = 0; k < 4; k++) {
+                int v = BF[f][k];
+                float u = (k == 1 || k == 2) ? spr.getU1() : spr.getU0();
+                float w = k >= 2 ? spr.getV1() : spr.getV0();
+                bb.addVertex(BX[v], BY[v], BZ[v]).setUv(u, w).setColor(c);
+            }
+        }
     }
 }
