@@ -192,6 +192,7 @@ public final class CloudRenderer {
         RainShafts.clear();
         Lightning.clear();
         RainRenderer.clear();
+        Thunder.clear();
         // шторми не чистимо: після перезаходу в той самий світ вони мають лишитися
     }
 

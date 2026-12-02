@@ -221,8 +221,11 @@ public final class Storms {
             lineCoords(xs, zs, time);
             float mu = endMask(time);
             if (mu <= 0.0f) return 0.0f;
-            float stageW = stage <= 1 ? 0.2f : (stage == 2 ? 0.55f : 1.0f);
-            return mu * frontProfile(sqV, w) * amp * stageW;
+            if (stage < 2) return 0.0f;
+            float stageW = stage == 2 ? 0.55f : 1.0f;
+            // вітер розганяється лише коли завіса дощу вже накрила: до того лише тиша перед бурею
+            float gate = smooth01(sqRainAt(xs, zs, time) / 0.5f);
+            return Math.max(mu * frontProfile(sqV, w) * amp * stageW * gate, 0.0f);
         }
 
         /** Руйнування листя: лише стадія 3, сильніше на фронті й слабше позаду. */
@@ -240,7 +243,8 @@ public final class Storms {
             float mu = endMask(time);
             if (mu <= 0.0f) return 0.0f;
             float f = frontProfile(sqV, w);
-            return mu * f * f * smooth01((amp - 0.2f) / 0.4f);
+            float gate = smooth01(sqRainAt(xs, zs, time) / 0.5f);   // листя й вікна страждають, коли вже ллє
+            return mu * f * f * smooth01((amp - 0.2f) / 0.4f) * gate;
         }
 
         float grow(float time) {
@@ -536,6 +540,18 @@ public final class Storms {
             if (v > best) best = v;
         }
         return best;
+    }
+
+    /** Наскільки сильна злива шквалу в точці 0..1 (для густоти й швидкості крапель). */
+    static float squallRain(float xs, float zs, float time) {
+        float best = 0.0f;
+        for (int i = 0; i < ACTIVE.size(); i++) {
+            Cell c = ACTIVE.get(i);
+            if (!c.sq || c.stage < 2) continue;
+            float v = c.sqRainAt(xs, zs, time);
+            if (v > best) best = v;
+        }
+        return smooth01(best / 0.6f);
     }
 
     /** Сила руйнування листя 0..1 у точці простору хмар (лише сильні шквали). */

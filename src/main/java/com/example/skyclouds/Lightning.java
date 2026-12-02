@@ -38,6 +38,7 @@ final class Lightning {
     private static final Map<Long, Bolt> CACHE = new HashMap<>();
     private static final List<Bolt> NOW = new ArrayList<>();
     private static VertexBuffer buffer;
+    private static final java.util.HashSet<Long> HEARD = new java.util.HashSet<>();
 
     private static int rng;
     private static final float[] P = new float[3];
@@ -77,6 +78,10 @@ final class Lightning {
                     if (CACHE.size() > 48) CACHE.clear();
                     b = generate(c, slot, time, cloudBase);
                     CACHE.put(key, b);
+                }
+                if (age < 3.0f && HEARD.add(key)) {
+                    if (HEARD.size() > 400) HEARD.clear();
+                    if (b.n > 0) Thunder.schedule(c.cx + b.seg[0], c.cz + b.seg[2], (long) start);
                 }
                 b.flash = f;
                 NOW.add(b);

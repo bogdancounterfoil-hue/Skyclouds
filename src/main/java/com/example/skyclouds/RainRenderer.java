@@ -22,9 +22,9 @@ import org.joml.Matrix4f;
  */
 final class RainRenderer {
     private static final int RADIUS = 26;      // радіус дощу навколо гравця, блоків
-    private static final int COL = 2;          // крок колонок крапель
+    private static final int COL = 2;          // крок колонок крапель у звичайний дощ
     private static final float FALL_H = 40.0f; // висота зони падіння над землею
-    private static final float SPEED = 0.9f;   // швидкість падіння, блоків за тік
+    private static final float SPEED = 1.1f;   // швидкість падіння, блоків за тік
     private static final float LEN = 1.7f;     // довжина смужки
     private static final int NODE = 4;         // крок сітки інтенсивності
     private static final int G = (2 * RADIUS) / NODE + 5;
@@ -38,6 +38,10 @@ final class RainRenderer {
     static void render(ClientLevel level, Vec3 cam, double windX, double windZ, float time, double coverage,
                        int cloudBase, Matrix4f mv, Matrix4f proj, long gameTime) {
         float base = 1.0f - (float) coverage;
+        // злива шквалу: густіше, довші й товщі краплі, сильніший нахил
+        float heavy = Storms.squallRain((float) (cam.x - windX), (float) (cam.z - windZ), time);
+        int step = heavy > 0.25f ? 1 : COL;
+        float len = LEN + 2.6f * heavy;
 
         int gx0 = Mth.floor((cam.x - RADIUS - NODE) / NODE) * NODE;
         int gz0 = Mth.floor((cam.z - RADIUS - NODE) / NODE) * NODE;
@@ -52,27 +56,27 @@ final class RainRenderer {
             }
         }
 
-        playSound(level, cam, windX, windZ, time, base, gameTime);
+        playSound(level, cam, windX, windZ, time, base, gameTime, heavy);
         if (!any) return;
 
         // вітер нахиляє краплі: верх смужки зсунутий проти вітру
-        float slantX = Mth.clamp((float) (-Wind.localX() * 8.0), -1.5f, 1.5f);
-        float slantZ = Mth.clamp((float) (-Wind.localZ() * 8.0), -1.5f, 1.5f);
+        float slantX = Mth.clamp((float) (-Wind.localX() * (8.0 + 14.0 * heavy)), -3.5f, 3.5f);
+        float slantZ = Mth.clamp((float) (-Wind.localZ() * (8.0 + 14.0 * heavy)), -3.5f, 3.5f);
 
         BufferBuilder bb = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
 
-        int cx0 = Mth.floor((cam.x - RADIUS) / COL) * COL;
-        int cz0 = Mth.floor((cam.z - RADIUS) / COL) * COL;
-        int steps = (2 * RADIUS) / COL + 2;
+        int cx0 = Mth.floor((cam.x - RADIUS) / step) * step;
+        int cz0 = Mth.floor((cam.z - RADIUS) / step) * step;
+        int steps = (2 * RADIUS) / step + 2;
         float camX = (float) cam.x;
         float camZ = (float) cam.z;
 
         for (int a = 0; a < steps; a++) {
-            int bx = cx0 + a * COL;
+            int bx = cx0 + a * step;
             for (int c = 0; c < steps; c++) {
-                int bz = cz0 + c * COL;
-                float px = bx + rnd(bx, bz, 1) * COL;
-                float pz = bz + rnd(bx, bz, 2) * COL;
+                int bz = cz0 + c * step;
+                float px = bx + rnd(bx, bz, 1) * step;
+                float pz = bz + rnd(bx, bz, 2) * step;
                 float dx = px - camX;
                 float dz = pz - camZ;
                 float dist2 = dx * dx + dz * dz;
@@ -80,7 +84,7 @@ final class RainRenderer {
 
                 float inten = sample(px, pz, gx0, gz0);
                 if (inten <= 0.01f) continue;
-                if (rnd(bx, bz, 3) > inten * 0.7f) continue;
+                if (rnd(bx, bz, 3) > Math.min(1.0f, inten * (0.7f + 1.6f * heavy))) continue;
 
                 int ground = level.getHeight(Heightmap.Types.MOTION_BLOCKING, Mth.floor(px), Mth.floor(pz));
                 float yBottom = (float) ground;
@@ -88,16 +92,16 @@ final class RainRenderer {
 
                 float phase = rnd(bx, bz, 4);
                 float f = (phase * FALL_H + time * SPEED) % FALL_H;
-                float y0 = yBottom + FALL_H - f - LEN;
+                float y0 = yBottom + FALL_H - f - len;
                 if (y0 < yBottom) y0 = yBottom;
-                float y1 = y0 + LEN;
+                float y1 = y0 + len;
 
                 float dist = Mth.sqrt(dist2);
-                float hw = 0.02f + 0.0028f * dist;
+                float hw = (0.02f + 0.0028f * dist) * (1.0f + 0.6f * heavy);
                 float perpX = -dz / dist * hw;
                 float perpZ = dx / dist * hw;
 
-                int alpha = (int) (170.0f * (0.5f + 0.5f * inten));
+                int alpha = (int) ((170.0f + 70.0f * heavy) * (0.5f + 0.5f * inten));
                 int cBottom = (alpha << 24) | (200 << 16) | (215 << 8) | 235;
                 int cTop = (200 << 16) | (215 << 8) | 235;  // прозорий верх смужки
 
@@ -158,7 +162,7 @@ final class RainRenderer {
     }
 
     private static void playSound(ClientLevel level, Vec3 cam, double windX, double windZ, float time, float base,
-                                  long gameTime) {
+                                  long gameTime, float heavy) {
         if (gameTime == lastSound || gameTime % 8L != 0L) return;
         lastSound = gameTime;
         float inten = rainAt((float) cam.x, (float) cam.z, windX, windZ, time, base);
@@ -166,10 +170,10 @@ final class RainRenderer {
         BlockPos pos = BlockPos.containing(cam.x, cam.y, cam.z);
         if (level.canSeeSky(pos)) {
             level.playLocalSound(pos, SoundEvents.WEATHER_RAIN_ABOVE, SoundSource.WEATHER,
-                    0.1f + 0.25f * inten, 1.0f, false);
+                    0.1f + 0.25f * inten + 0.55f * heavy, 1.0f, false);
         } else {
             level.playLocalSound(pos, SoundEvents.WEATHER_RAIN, SoundSource.WEATHER,
-                    0.05f + 0.15f * inten, 1.0f, false);
+                    0.05f + 0.15f * inten + 0.35f * heavy, 1.0f, false);
         }
     }
 

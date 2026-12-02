@@ -264,7 +264,11 @@ final class SquallRenderer {
                 } else {
                     tone = 0.86f * lump;                                                  // фронтальний валик
                 }
-                s.col[idx] = CloudRenderer.color(Mth.clamp(tone * stageLight, 0.12f, 0.96f), 1.0f);
+                if (c.stage <= 1) {
+                    // перша стадія: світла хмарна лінія, лише трохи темніша знизу
+                    tone = tone * 0.40f + 0.60f * 0.93f;
+                }
+                s.col[idx] = CloudRenderer.color(Mth.clamp(tone * stageLight, 0.12f, 0.98f), 1.0f);
             }
         }
         s.has = true;
