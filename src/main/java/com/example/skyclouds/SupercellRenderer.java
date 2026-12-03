@@ -224,6 +224,24 @@ final class SupercellRenderer {
         return dx * dx + dz * dz;
     }
 
+    /** Висота низу хмари на відстані ar від центру вздовж колонки j: перетин радіуса з рядами сітки. */
+    private static float undersideY(float[] px, float[] py, float[] pz, int cols, int j, float ar) {
+        int maxRow = (int) (NR * 0.35f);
+        float prev = 0.0f;
+        for (int i = 0; i < maxRow; i++) {
+            int a = i * cols + j;
+            int b = a + cols;
+            float r0 = (float) Math.sqrt(px[a] * px[a] + pz[a] * pz[a]);
+            float r1 = (float) Math.sqrt(px[b] * px[b] + pz[b] * pz[b]);
+            if (r1 < r0) break;
+            if (ar >= r0 && ar <= r1) {
+                float t = r1 - r0 < 1.0e-3f ? 0.0f : (ar - r0) / (r1 - r0);
+                return Mth.lerp(t, py[a], py[b]);
+            }
+        }
+        return Float.NaN;
+    }
+
     private static void rebuild(Slot slot, Storms.Cell c, float time) {
         float R = c.curRadius(time);
         float H = towerHeight(c, time);
@@ -338,7 +356,18 @@ final class SupercellRenderer {
         }
 
         if (c.tor) {
-            WALL_Y.put(c.id, Float.valueOf(cloudBaseNow - c.drop() + wallLow));
+            float ax = c.torX(time) - c.cx;
+            float az = c.torZ(time) - c.cz;
+            float ar = (float) Math.sqrt(ax * ax + az * az);
+            float aa = (float) Math.atan2(az, ax);
+            if (aa < 0.0f) aa += Mth.TWO_PI;
+            float fj = aa / Mth.TWO_PI * NA;
+            int j0 = Math.min(NA - 1, (int) fj);
+            float fw = fj - j0;
+            float y0 = undersideY(px, py, pz, cols, j0, ar);
+            float y1 = undersideY(px, py, pz, cols, j0 + 1, ar);
+            float yy = (Float.isNaN(y0) || Float.isNaN(y1)) ? wallLow : Mth.lerp(fw, y0, y1);
+            WALL_Y.put(c.id, Float.valueOf(cloudBaseNow - c.drop() + yy));
         }
         BufferBuilder bb = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
         for (int i = 0; i < NR; i++) {

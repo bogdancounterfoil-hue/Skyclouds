@@ -76,6 +76,7 @@ public final class TornadoEffects {
     private static final int[] TYPE = new int[MAX];     // 0 блок, 1 патичок, 2 пилюка
     private static TextureAtlasSprite logSprite;
     private static TextureAtlasSprite dustSprite;
+    private static TextureAtlasSprite graySprite;
     private static final ArrayList<float[]> TRAIL = new ArrayList<>();   // {x, z, радіус}
     private static final HashMap<Integer, float[]> LAST_TRAIL = new HashMap<>();
     private static int trailCursor;
@@ -112,7 +113,7 @@ public final class TornadoEffects {
     /** Рядки для /vortex tornadoinfo: що зараз робить торнадо. */
     static java.util.List<String> info(Minecraft mc, float time) {
         java.util.List<String> out = new ArrayList<>();
-        out.add("тіків ефектів: " + tickCount + ", змін блоків: " + RECORDS.size() + ", слід: " + TRAIL.size()
+        out.add("замінено на землю: " + dirtDone + ", зірвано блоків: " + removedDone + ", тіків ефектів: " + tickCount + ", змін блоків: " + RECORDS.size() + ", слід: " + TRAIL.size()
                 + ", уламків: " + count + ", шкода: " + CloudConfig.TORNADO_DAMAGE.get());
         double ox = Wind.x(0.0f);
         double oz = Wind.z(0.0f);
@@ -132,6 +133,7 @@ public final class TornadoEffects {
         GROUND.clear();
         logSprite = null;
         dustSprite = null;
+        graySprite = null;
         if (buffer != null) {
             buffer.close();
             buffer = null;
@@ -201,9 +203,10 @@ public final class TornadoEffects {
             double ddz = cz - pz;
             double pd = Math.sqrt(ddx * ddx + ddz * ddz);
             if (pd > VIEW + 140.0) continue;
-            scour(level, cx, cz, rbase * 1.6f + 3.0f, 14, px, pz);
+            scour(level, cx, cz, rbase * 2.2f + 5.0f, 22, px, pz);
             wind(mc, level, c, cx, cz, time, px, pz, now);
             ambient(mc, level, c, cx, cz, time, rbase);
+            grayParticles(level, c, cx, cz, time, rbase);
             pull(mc, level, c, cx, cz, time, rbase, now);
         }
         trailTick(level, px, pz);
@@ -218,7 +221,7 @@ public final class TornadoEffects {
             if (dx * dx + dz * dz < 25.0f) return;
         }
         LAST_TRAIL.put(c.id, new float[] {(float) x, (float) z});
-        TRAIL.add(new float[] {(float) x, (float) z, rbase * 1.6f + 3.0f});
+        TRAIL.add(new float[] {(float) x, (float) z, rbase * 2.2f + 5.0f});
         if (TRAIL.size() > 6000) {
             TRAIL.remove(0);
             if (trailCursor > 0) trailCursor--;
@@ -253,14 +256,15 @@ public final class TornadoEffects {
             BlockState st = level.getBlockState(pos);
             if (st.is(Blocks.GRASS_BLOCK) || st.is(Blocks.PODZOL) || st.is(Blocks.MYCELIUM)) {
                 record(pos, st.getBlock(), true);
-                level.setBlock(pos, Blocks.DIRT.defaultBlockState(), 18);
+                setReal(level, pos, Blocks.DIRT.defaultBlockState(), st.getBlock());
+                dirtDone++;
             }
             // рослини на землі й над нею
             BlockPos up = pos.above();
             BlockState us = level.getBlockState(up);
             if (!us.isAir() && BlockWind.isSoft(BlockWind.threshold(us))) {
                 record(up, us.getBlock(), false);
-                level.setBlock(up, Blocks.AIR.defaultBlockState(), 18);
+                setReal(level, up, Blocks.AIR.defaultBlockState(), us.getBlock());
             }
         }
     }
@@ -312,7 +316,8 @@ public final class TornadoEffects {
                 }
             }
             record(pos, st.getBlock(), false);
-            level.setBlock(pos, Blocks.AIR.defaultBlockState(), 18);
+            setReal(level, pos, Blocks.AIR.defaultBlockState(), st.getBlock());
+            removedDone++;
             if (sprite != null) {
                 spawn(c, bx + 0.5f, by + 0.5f, bz + 0.5f, (float) cx, (float) cz, mph, sprite, tint);
             }
@@ -329,6 +334,7 @@ public final class TornadoEffects {
                                 float rbase) {
         if (logSprite == null) logSprite = sprite(mc, Blocks.OAK_LOG);
         if (dustSprite == null) dustSprite = sprite(mc, Blocks.COARSE_DIRT);
+        if (graySprite == null) graySprite = sprite(mc, Blocks.WHITE_CONCRETE);
         Float gy = GROUND.get(c.id);
         float g = gy != null ? gy : (float) mc.player.getY();
         float rc = rbase * 1.2f + 8.0f;
@@ -358,6 +364,36 @@ public final class TornadoEffects {
             LIFE[i] = stick ? 60 + (int) (Math.random() * 80) : 50 + (int) (Math.random() * 60);
             SPRITE[i] = stick ? logSprite : dustSprite;
             COLOR[i] = stick ? 0xFFFFFF : 0xE0C8A8;
+        }
+    }
+
+    /** Сірі частинки (конденсат і дрібний пил), що летять від воронки по всій її висоті. */
+    private static void grayParticles(ClientLevel level, Storms.Cell c, double cx, double cz, float time, float rbase) {
+        Float gy = GROUND.get(c.id);
+        if (gy == null || graySprite == null) return;
+        for (int k = 0; k < 3; k++) {
+            double a = Math.random() * 6.2831853;
+            float h = (float) (Math.random() * Math.random() * 70.0);
+            float r0 = rbase * (1.0f + 0.04f * h) + 0.5f;
+            if (count >= MAX) remove(0);
+            int i = count++;
+            X[i] = PX[i] = SX[i] = (float) (cx + Math.cos(a) * r0);
+            Y[i] = PY[i] = SY[i] = gy + h;
+            Z[i] = PZ[i] = SZ[i] = (float) (cz + Math.sin(a) * r0);
+            CELL[i] = c.id;
+            ANG[i] = (float) a;
+            RAD0[i] = r0;
+            ORB[i] = r0 + 1.5f + (float) Math.random() * (3.0f + rbase * 1.2f);
+            TYPE[i] = 2;
+            RISE[i] = 0.08f + (float) Math.random() * 0.2f;
+            SIZE[i] = 0.10f + (float) Math.random() * 0.16f;
+            YAW[i] = (float) (Math.random() * 6.28);
+            SPIN[i] = (float) (Math.random() - 0.5) * 0.4f;
+            AGE[i] = 0;
+            LIFE[i] = 35 + (int) (Math.random() * 45);
+            SPRITE[i] = graySprite;
+            int g = 0x70 + (int) (Math.random() * 0x40);
+            COLOR[i] = (g << 16) | (g << 8) | g;
         }
     }
 
@@ -436,6 +472,28 @@ public final class TornadoEffects {
             if ((n.isAir() || !n.canOcclude()) && level.canSeeSky(m)) return true;
         }
         return false;
+    }
+
+    private static int dirtDone;
+    private static int removedDone;
+
+    /**
+     * Змінює блок по-справжньому: в одиночній грі й на сервері (інакше лишаються блоки-привиди, у яких
+     * застрягаєш), і одразу в клієнтському світі. Без викидання предметів і оновлення сусідів.
+     */
+    private static void setReal(ClientLevel level, BlockPos pos, BlockState state, Block expected) {
+        MinecraftServer srv = Minecraft.getInstance().getSingleplayerServer();
+        if (srv != null) {
+            final BlockPos p = pos.immutable();
+            final net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level> dim = level.dimension();
+            srv.execute(() -> {
+                ServerLevel sl = srv.getLevel(dim);
+                if (sl == null || !sl.hasChunkAt(p)) return;
+                if (sl.getBlockState(p).getBlock() != expected) return;
+                sl.setBlock(p, state, 18);
+            });
+        }
+        level.setBlock(pos, state, 18);
     }
 
     private static void record(BlockPos pos, Block orig, boolean dirt) {

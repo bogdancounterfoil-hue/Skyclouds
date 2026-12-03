@@ -27,8 +27,8 @@ import java.util.List;
  * так само, як хмари, щоб їх не обрізала дальня площина.
  */
 final class TornadoRenderer {
-    private static final int SEG = 20;        // сегментів воронки по колу
-    private static final int RINGS = 22;      // кілець по висоті
+    private static final int SEG = 28;        // сегментів воронки по колу
+    private static final int RINGS = 30;      // кілець по висоті
     private static final int TEETH = 13;      // зубців диска
     private static final int PER = 7;         // точок на зубець
     private static final int MAX = 2;         // скільки торнадо малюємо одночасно
@@ -87,7 +87,10 @@ final class TornadoRenderer {
         double tz = c.torZ(time) + oz - cam.z;
         float dist = (float) Math.sqrt(tx * tx + tz * tz);
         if (dist > 12000.0f) return;
-        float k = Projection.scaleFor(far, dist + 500.0f);
+        // той самий масштаб, що й у самої суперкомірки, інакше хмара за глибиною перекриває диск і верх воронки
+        double cdx = c.cx + ox - cam.x;
+        double cdz = c.cz + oz - cam.z;
+        float k = Projection.cellScale(far, (float) Math.sqrt(cdx * cdx + cdz * cdz), c);
 
         float rot = c.rot(time);
         float prog = c.prog(time);
@@ -133,21 +136,28 @@ final class TornadoRenderer {
             }
             quads += grid(bb, 3, cols, px, py, pz, col);
 
-            // стінка диска: вертикальна пилка по краю, що йде вгору в хмару й тримає диск на суперкомірці
+            // стінка диска: пилка, що звисає вниз із краю; кожен зубець повільно росте за обертанням і різко обривається
             float[] cx2 = new float[2 * cols];
             float[] cy2 = new float[2 * cols];
             float[] cz2 = new float[2 * cols];
             int[] cc2 = new int[2 * cols];
             for (int j = 0; j < cols; j++) {
+                int jj = j % m;
+                float u = (jj % PER) / (float) PER;
                 int e = 2 * cols + j;         // краю відповідає рядок f = 2
                 cx2[j] = px[e];
-                cy2[j] = py[e];
+                cy2[j] = py[e] + 6.0f * rot;
                 cz2[j] = pz[e];
-                cc2[j] = col[e];
-                cx2[cols + j] = px[e];
-                cy2[cols + j] = py[e] + 34.0f * rot;
-                cz2[cols + j] = pz[e];
-                cc2[cols + j] = argb(0.24f, 0.9f, 0.0f);
+                cc2[j] = argb(0.32f, 1.0f, 0.0f);
+                float lead = 0.30f * u;       // кінчик зубця загнутий у бік обертання
+                float dx0 = px[e] - fx;
+                float dz0 = pz[e] - fz;
+                float cl = (float) Math.cos(lead);
+                float sl = (float) Math.sin(lead);
+                cx2[cols + j] = fx + (dx0 * cl - dz0 * sl) * 0.97f;
+                cz2[cols + j] = fz + (dx0 * sl + dz0 * cl) * 0.97f;
+                cy2[cols + j] = py[e] - 12.0f * rot - 75.0f * rot * (0.1f + 0.9f * u);
+                cc2[cols + j] = argb(0.24f + 0.04f * u, 1.0f, 0.0f);
             }
             quads += grid(bb, 2, cols, cx2, cy2, cz2, cc2);
         }
@@ -156,7 +166,7 @@ final class TornadoRenderer {
         float fxTip = fx;
         float fzTip = fz;
         if (prog > 0.015f) {
-            float yTop = yb + 30.0f;
+            float yTop = yb + 90.0f;                 // верх ховається всередині хмари
             float yTip = yb - prog * (yb - yG);
             float len = yTop - yTip;
             float rbase = Math.max(c.torBaseRadius(time), 0.8f);
@@ -175,23 +185,37 @@ final class TornadoRenderer {
             int[] col = new int[(RINGS + 1) * cols];
             for (int i = 0; i <= RINGS; i++) {
                 float t = (float) i / RINGS;
-                float rad = rTip + (rTop - rTip) * (float) Math.pow(t, 3.0);
+                float tv = Math.min(1.4f, t * len / Math.max(1.0f, yb - yTip));
+                float rad = rTip + (rTop - rTip) * (float) Math.pow(tv, 3.0);
                 float s = (float) Math.pow(1.0f - t, 1.6);
                 // повільний плавний вигин канату
-                float curl = 3.0f * (float) Math.sin(t * 4.0f + time * 0.004f + c.id) * (1.0f - t * 0.5f);
+                float vis = Math.max(1.0f, yb - yTip);
+                float curl = 0.05f * vis * (float) Math.sin(t * len / vis * 3.6f + time * 0.0025f + c.id) * (float) Math.min(1.0f, t * 6.0f);
                 float cxm = fx + swayX * s + curl;
-                float czm = fz + swayZ * s + 0.8f * curl * (float) Math.cos(t * 3.0f + time * 0.003f);
+                float czm = fz + swayZ * s + 0.45f * curl * (float) Math.cos(t * 3.0f + time * 0.002f);
                 float y = yTip + t * len;
                 for (int j = 0; j < cols; j++) {
                     int jj = j % SEG;
                     float base = jj * (Mth.TWO_PI / SEG);
                     float ang = base - time * 0.16f * (0.5f + rot) + t * 3.0f;
-                    float n = 1.0f + 0.06f * (float) Math.sin(ang * 3.0f + t * 6.0f);
+                    float n = 1.0f + 0.025f * (float) Math.sin(ang * 3.0f + t * 6.0f);
                     int idx = i * cols + j;
                     px[idx] = cxm + (float) Math.cos(base) * rad * n;
                     pz[idx] = czm + (float) Math.sin(base) * rad * n;
                     py[idx] = y;
-                    float tone = Mth.lerp(formed, 0.16f, 0.60f) + 0.035f * (float) Math.sin(ang * 4.0f + t * 9.0f);
+                    // плавний об'ємний градієнт: світліша середина, темніші краї (за кутом до погляду),
+                    // а вгору до хмари поступово темніє
+                    float vx = -px[idx];
+                    float vy = -y;
+                    float vz = -pz[idx];
+                    float vl = (float) Math.sqrt(vx * vx + vy * vy + vz * vz);
+                    float facing = vl > 1.0e-3f
+                            ? Math.abs(((float) Math.cos(base) * vx + (float) Math.sin(base) * vz) / vl) : 1.0f;
+                    float face = Storms.smooth01(facing / 0.95f);
+                    float body = Mth.lerp(face, 0.36f, 0.66f);
+                    body *= 1.0f - 0.28f * Storms.smooth01((t - 0.25f) / 0.75f);
+                    body += 0.012f * (float) Math.sin(ang * 2.0f + t * 5.0f);
+                    float tone = Mth.lerp(formed, 0.14f + 0.10f * face, body);
                     float a = Mth.lerp(formed, 0.60f + 0.37f * Mth.clamp(t * 5.0f, 0.0f, 1.0f), 1.0f);
                     col[idx] = argb(Math.min(0.75f, tone * flash), a, 0.0f);
                 }
