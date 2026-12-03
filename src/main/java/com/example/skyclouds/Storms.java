@@ -84,6 +84,7 @@ public final class Storms {
     static float torWindX;
     static float torWindZ;
     static float torFog;
+    static float torSlow = 1.0f;
 
     /**
      * Місцевий вітер торнадо (блоків за тік) і запилення 0..1 у точці простору хмар.
@@ -95,10 +96,12 @@ public final class Storms {
         torWindZ = 0.0f;
         torFog = 0.0f;
         float bestW = 0.0f;
+        float slowest = 1.0f;
         for (int i = 0; i < ACTIVE.size(); i++) {
             Cell c = ACTIVE.get(i);
             if (!c.tor) continue;
             float p = c.prog(time);
+            slowest = Math.min(slowest, 1.0f - 0.25f * smooth01(p / 0.5f));
             if (p < 0.3f) continue;
             float dx = xs - c.torX(time);
             float dz = zs - c.torZ(time);
@@ -121,6 +124,7 @@ public final class Storms {
             float f = gate * (1.0f - smooth01(d / fr));
             if (f > torFog) torFog = f;
         }
+        torSlow = slowest;
     }
 
     static final float[] EF_MPH = {75.0f, 98.0f, 123.0f, 150.0f, 185.0f, 225.0f};

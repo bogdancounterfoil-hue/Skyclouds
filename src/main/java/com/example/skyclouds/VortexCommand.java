@@ -55,6 +55,7 @@ public final class VortexCommand {
                         .then(Commands.literal("kill").executes(ctx -> kill()))
                         .then(Commands.literal("debug").executes(ctx -> debug()))
                         .then(Commands.literal("blockwind").executes(ctx -> blockWind()))
+                        .then(Commands.literal("tornadoinfo").executes(ctx -> tornadoInfo()))
                         .then(Commands.literal("wind")
                                 .executes(ctx -> windInfo())
                                 .then(Commands.literal("auto").executes(ctx -> windAuto()))
@@ -106,6 +107,15 @@ public final class VortexCommand {
         say("Суперкомірка з торнадо EF" + ef + " формується попереду. Приблизно через 3-4 хвилини всередині почнеться обертання, "
                 + "далі з'явиться диск і воронка, яка опуститься і вже не зникне. Торнадо буде десь за 700 блоків; "
                 + "щоб воно дійшло, задайте вітер: /vortex wind 8");
+        return 1;
+    }
+
+    private static int tornadoInfo() {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.level == null || mc.player == null) return 0;
+        for (String line : TornadoEffects.info(mc, (float) mc.level.getGameTime())) {
+            say(line);
+        }
         return 1;
     }
 

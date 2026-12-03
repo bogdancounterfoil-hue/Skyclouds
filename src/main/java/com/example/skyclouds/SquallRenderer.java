@@ -70,6 +70,7 @@ final class SquallRenderer {
         float nA = CloudRenderer.noise3(u * 0.010f + off, 1.3f, time * 0.0006f, 120);
         float nB = CloudRenderer.noise3(u * 0.022f + off, 5.1f, time * 0.0010f, 121);
         float wl = w * (0.35f + 0.65f * tp);
+        float wb = wl * 1.7f;   // позаду стовпів дощу хмара тягнеться ще далі, а не обривається одразу
         float gr = 0.30f + 0.70f * c.grow(time);   // хмара росте й товщає, а не просто проявляється
         float bow = c.bow(u, lh);
 
@@ -79,20 +80,21 @@ final class SquallRenderer {
             float nD = CloudRenderer.noise3(u * 0.05f + off, f * 5.0f + 9.0f, time * 0.0007f, 123);
             float yb = Mth.lerp(Storms.smooth01(f), -11.0f, 5.0f) * tp + (nC - 0.5f) * 9.0f * tp
                     + (nD - 0.5f) * 5.0f * tp * (1.0f - f);
-            float thick = (14.0f + 62.0f * (float) Math.pow(Storms.smooth01(f * 1.1f), 0.8)) * tp * (0.75f + 0.5f * nB) * gr
+            float tail = 1.0f - 0.55f * Storms.smooth01((f - 0.45f) / 0.55f);   // хвіст тоншає
+            float thick = (14.0f + 62.0f * (float) Math.pow(Storms.smooth01(f * 1.1f), 0.8)) * tail * tp * (0.75f + 0.5f * nB) * gr
                     + 2.0f * (1.0f - tp);
             float roll = f < 0.2f ? 5.0f * (nA - 0.5f) * (1.0f - f / 0.2f) * tp : 0.0f;
             FB[i] = f;
             YB[i] = yb;
             YT[i] = yb + thick + roll;
-            RV[i] = wl * (1.0f - 2.0f * f) + bow;
+            RV[i] = wl - (wl + wb) * f + bow;
             RY[i] = yb;
         }
-        RV[M] = -wl * 1.08f + bow;
+        RV[M] = -wb * 1.08f + bow;
         RY[M] = 0.5f * (YB[M - 1] + YT[M - 1]);
         for (int j = 0; j < M; j++) {
             int i = M - 1 - j;
-            RV[M + 1 + j] = wl * (1.0f - 2.0f * FB[i]) + bow;
+            RV[M + 1 + j] = wl - (wl + wb) * FB[i] + bow;
             RY[M + 1 + j] = YT[i];
         }
         RV[2 * M + 1] = wl * 1.10f + 6.0f * tp + bow;

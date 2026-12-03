@@ -19,6 +19,7 @@ public final class Wind {
     private static double tgtZ;
     private static double override = -1.0;   // блоків за тік; менше 0 = автоматично
 
+    private static double slow = 1.0;       // 0..1: усі хмари йдуть повільніше, коли є торнадо
     private static double boost;           // 0..1: місцеве підсилення під суперкоміркою
 
     private Wind() {}
@@ -50,6 +51,11 @@ public final class Wind {
         torZ += (z - torZ) * 0.06;
     }
 
+    /** Торнадо робить суперкомірку щільнішою й важчою: хмари (і торнадо разом з ними) ідуть повільніше. */
+    public static void setSlow(double target) {
+        slow += (target - slow) * 0.01;
+    }
+
     public static double boost() {
         return boost;
     }
@@ -70,8 +76,8 @@ public final class Wind {
             computeTarget(lastTick, base);
             velX += (tgtX - velX) * 0.02;
             velZ += (tgtZ - velZ) * 0.02;
-            offX += velX;
-            offZ += velZ;
+            offX += velX * slow;
+            offZ += velZ * slow;
         }
     }
 
@@ -92,11 +98,11 @@ public final class Wind {
 
     /** Зсув хмар по X з урахуванням частини тіка. */
     public static double x(float partial) {
-        return offX + velX * partial;
+        return offX + velX * slow * partial;
     }
 
     public static double z(float partial) {
-        return offZ + velZ * partial;
+        return offZ + velZ * slow * partial;
     }
 
     public static double velX() {

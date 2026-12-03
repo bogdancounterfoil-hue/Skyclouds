@@ -106,6 +106,27 @@ public final class TornadoEffects {
 
     private TornadoEffects() {}
 
+    private static long tickCount;
+    private static int lastRemoved;
+
+    /** Рядки для /vortex tornadoinfo: що зараз робить торнадо. */
+    static java.util.List<String> info(Minecraft mc, float time) {
+        java.util.List<String> out = new ArrayList<>();
+        out.add("тіків ефектів: " + tickCount + ", змін блоків: " + RECORDS.size() + ", слід: " + TRAIL.size()
+                + ", уламків: " + count + ", шкода: " + CloudConfig.TORNADO_DAMAGE.get());
+        double ox = Wind.x(0.0f);
+        double oz = Wind.z(0.0f);
+        for (int i = 0; i < Storms.activeSize(); i++) {
+            Storms.Cell c = Storms.active(i);
+            if (!c.tor) continue;
+            double dx = c.torX(time) + ox - mc.player.getX();
+            double dz = c.torZ(time) + oz - mc.player.getZ();
+            out.add(String.format(java.util.Locale.ROOT, "EF%.1f, відстань %.0f, опущення %.2f, вітер %.0f mph, обертання %.2f, земля %s",
+                    c.efNow(time), Math.sqrt(dx * dx + dz * dz), c.prog(time), c.torMph(time), c.rot(time), GROUND.get(c.id)));
+        }
+        return out;
+    }
+
     static void clear() {
         count = 0;
         GROUND.clear();
@@ -144,6 +165,7 @@ public final class TornadoEffects {
             GROUND.clear();
         }
         lastTime = now;
+        tickCount++;
         reapply(level);
         moveDebris(now);
 
@@ -157,7 +179,6 @@ public final class TornadoEffects {
         for (int i = 0; i < Storms.activeSize(); i++) {
             Storms.Cell c = Storms.active(i);
             if (!c.tor) continue;
-            if (c.rot(time) > 0.02f) Storms.driftTick(c, time, Wind.velX(), Wind.velZ());
             float prog = c.prog(time);
             if (prog <= 0.0f) continue;
             float rbase = Math.max(c.torBaseRadius(time), 0.8f);
@@ -231,7 +252,6 @@ public final class TornadoEffects {
             BlockPos pos = new BlockPos(probe.getX(), by, probe.getZ());
             BlockState st = level.getBlockState(pos);
             if (st.is(Blocks.GRASS_BLOCK) || st.is(Blocks.PODZOL) || st.is(Blocks.MYCELIUM)) {
-                if (!exposed(level, pos)) continue;
                 record(pos, st.getBlock(), true);
                 level.setBlock(pos, Blocks.DIRT.defaultBlockState(), 18);
             }
@@ -277,7 +297,7 @@ public final class TornadoEffects {
             if (st.isAir()) continue;
             float limit = BlockWind.threshold(st);
             if (mph < limit) continue;
-            if (!exposed(level, pos)) continue;
+            if (by < top && !exposed(level, pos)) continue;   // верхній блок колонки відкритий небу за визначенням
             if (Math.random() > 0.6) continue;
 
             boolean soft = BlockWind.isSoft(limit);
@@ -345,7 +365,7 @@ public final class TornadoEffects {
     private static void pull(Minecraft mc, ClientLevel level, Storms.Cell c, double cx, double cz, float time,
                              float rbase, long now) {
         float rc = rbase * 1.2f + 8.0f;
-        float reach = rc * 4.0f + 25.0f;
+        float reach = 55.0f + 12.0f * Math.max(0.0f, c.efNow(time));
         Player pl = mc.player;
         if (!pl.isCreative() && !pl.isSpectator() && level.canSeeSky(pl.blockPosition())) {
             double[] f = force(c, cx, cz, pl.getX(), pl.getZ(), time, rc, reach);
@@ -383,20 +403,25 @@ public final class TornadoEffects {
         });
     }
 
-    /** Сила, що діє за тік на тіло на (x, z): всередину, по колу проти годинникової стрілки і вгору. */
+    /**
+     * Сила, що діє за тік на тіло на (x, z): всередину, по колу проти годинникової стрілки і вгору.
+     * Починає ледь тягнути здалеку (reach), плавно посилюється ближче; біля воронки не втекти.
+     */
     private static double[] force(Storms.Cell c, double cx, double cz, double x, double z, float time,
                                   float rc, float reach) {
         double dx = cx - x;
         double dz = cz - z;
         double d = Math.sqrt(dx * dx + dz * dz);
         if (d > reach || d < 0.01) return null;
-        float mph = c.mphAt((float) d, time);
-        float s = Storms.smooth01((mph - 55.0f) / 110.0f);
-        if (s <= 0.0f) return null;
+        double k = 1.0 - d / reach;
+        double s = k * k * Math.max(0.4, Math.min(1.6, c.torMph(time) / 120.0));
         double nx = dx / d;
         double nz = dz / d;
-        double up = d < rc * 2.5 ? 0.05 * s : 0.01 * s;
-        return new double[] {nx * 0.035 * s + nz * 0.05 * s, nz * 0.035 * s - nx * 0.05 * s, up};
+        double lift = 1.0 - d / (reach * 0.35);
+        double up = lift > 0.0 ? 0.08 * s * lift : 0.0;
+        double in = 0.12 * s;
+        double tg = 0.06 * s;
+        return new double[] {nx * in + nz * tg, nz * in - nx * tg, up};
     }
 
     /**

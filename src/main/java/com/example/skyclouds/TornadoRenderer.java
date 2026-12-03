@@ -104,7 +104,7 @@ final class TornadoRenderer {
 
         // ------------------------------------------------ диск із зубцями-пилкою
         {
-            float rd = (55.0f + 115.0f * rot) * (0.9f + 0.1f * (float) Math.sin(time * 0.01f + c.id));
+            float rd = (90.0f + 190.0f * rot) * (0.9f + 0.1f * (float) Math.sin(time * 0.01f + c.id));
             float y0 = yb - 6.0f;
             int m = TEETH * PER;
             int cols = m + 1;
@@ -119,21 +119,21 @@ final class TornadoRenderer {
                     float u = (jj % PER) / (float) PER;                     // 0..1 вздовж зубця
                     float ang = jj * (Mth.TWO_PI / m) + spin * 1.3f;
                     // повільний підйом і різкий спад: зубці нахилені, як у пилки, у бік обертання
-                    float edge = rd * (0.60f + 0.40f * u) * (1.0f + 0.04f * (float) Math.sin(jj * 1.7f + time * 0.02f));
+                    float edge = rd * (0.50f + 0.50f * u) * (1.0f + 0.04f * (float) Math.sin(jj * 1.7f + time * 0.02f));
                     float r = edge * fr[f];
                     float lead = 0.30f * u * fr[f];                         // нахил зубця
                     float a2 = ang + lead;
                     int idx = f * cols + j;
                     px[idx] = fx + r * (float) Math.cos(a2);
                     pz[idx] = fz + r * (float) Math.sin(a2);
-                    py[idx] = y0 - (f == 0 ? 15.0f : (f == 1 ? 7.0f : -1.0f)) * rot;
-                    float tone = 0.15f + 0.035f * (float) Math.sin(ang * 5.0f + 1.7f) + 0.03f * fr[f];
-                    col[idx] = argb(Math.min(0.5f, tone * flash), 0.97f - 0.25f * fr[f], 0.0f);
+                    py[idx] = y0 - (f == 0 ? 40.0f : (f == 1 ? 22.0f : 2.0f)) * rot;
+                    float tone = 0.30f + 0.04f * (float) Math.sin(ang * 5.0f + 1.7f) + 0.05f * fr[f];
+                    col[idx] = argb(Math.min(0.6f, tone * flash), 0.98f - 0.1f * fr[f], 0.0f);
                 }
             }
             quads += grid(bb, 3, cols, px, py, pz, col);
 
-            // комір: від краю диска вгору в хмару, прозорий нагорі, щоб диск не відривався від суперкомірки
+            // стінка диска: вертикальна пилка по краю, що йде вгору в хмару й тримає диск на суперкомірці
             float[] cx2 = new float[2 * cols];
             float[] cy2 = new float[2 * cols];
             float[] cz2 = new float[2 * cols];
@@ -144,10 +144,10 @@ final class TornadoRenderer {
                 cy2[j] = py[e];
                 cz2[j] = pz[e];
                 cc2[j] = col[e];
-                cx2[cols + j] = fx + (px[e] - fx) * 1.12f;
-                cy2[cols + j] = py[e] + 38.0f;
-                cz2[cols + j] = fz + (pz[e] - fz) * 1.12f;
-                cc2[cols + j] = argb(0.17f, 0.0f, 0.0f);
+                cx2[cols + j] = px[e];
+                cy2[cols + j] = py[e] + 34.0f * rot;
+                cz2[cols + j] = pz[e];
+                cc2[cols + j] = argb(0.24f, 0.9f, 0.0f);
             }
             quads += grid(bb, 2, cols, cx2, cy2, cz2, cc2);
         }

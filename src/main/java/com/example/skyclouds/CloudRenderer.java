@@ -112,6 +112,7 @@ public final class CloudRenderer {
         Wind.setBoost(Storms.windBoost(camXs, camZs, time));
         Storms.tornadoField(camXs, camZs, time);
         Wind.setTornado(Storms.torWindX, Storms.torWindZ);
+        Wind.setSlow(Storms.torSlow);
         float rainFog = cam.y < height ? Storms.fogFactor(camXs, camZs, time) : 0.0f;
         StormFog.update(Math.max(rainFog, Storms.torFog), Storms.torFog);
 

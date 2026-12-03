@@ -68,6 +68,11 @@ final class RainShafts {
             float amp = c.amp(time);
             if (amp <= 0.25f) continue;
             float strength = Mth.clamp((amp - 0.2f) / 0.4f, 0.0f, 1.0f);
+            if (c.tor) {
+                // коли торнадо сформувалось, стовпи дощу зникають, лишається звичайний дощ
+                strength *= 1.0f - Storms.smooth01((c.prog(time) - 0.35f) / 0.4f);
+                if (strength <= 0.01f) continue;
+            }
             if (c.sup) {
                 quads += shells(bb, c, strength, cam, ox, oz, time, cloudBase, groundY, far);
             } else if (c.sq && c.stage >= 2) {
