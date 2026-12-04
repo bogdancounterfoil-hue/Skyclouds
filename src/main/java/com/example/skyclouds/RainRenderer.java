@@ -27,93 +27,94 @@ final class RainRenderer {
     private static final float SPEED = 1.1f;   // швидкість падіння, блоків за тік
     private static final float LEN = 1.7f;     // довжина смужки
     private static final int NODE = 4;         // крок сітки інтенсивності
-    private static final int G = (2 * RADIUS) / NODE + 5;
 
-    private static final float[] GRID = new float[G * G];
+    private static final float[] GRID_BIG = new float[((2 * (RADIUS + 8)) / NODE + 5) * ((2 * (RADIUS + 8)) / NODE + 5)];
     private static VertexBuffer buffer;
     private static long lastSound = -1L;
 
     private RainRenderer() {}
 
+    // кеш колонок: рахуємо рідко (раз на 4 тіки або коли гравець зсунувся), а не щокадру
+    private static final int MAXC = 2800;
+    private static final float[] CPX = new float[MAXC];
+    private static final float[] CPZ = new float[MAXC];
+    private static final float[] CGR = new float[MAXC];
+    private static final float[] CIN = new float[MAXC];
+    private static final float[] CPH = new float[MAXC];
+    private static int ccount;
+    private static long cacheTick = -100L;
+    private static double cacheX = 1.0e9;
+    private static double cacheZ = 1.0e9;
+    private static int cacheStep = -1;
+    private static float cacheHeavy;
+    private static boolean cacheAny;
+
     static void render(ClientLevel level, Vec3 cam, double windX, double windZ, float time, double coverage,
                        int cloudBase, Matrix4f mv, Matrix4f proj, long gameTime) {
         float base = 1.0f - (float) coverage;
-        // злива шквалу: густіше, довші й товщі краплі, сильніший нахил
-        float heavy = Storms.squallRain((float) (cam.x - windX), (float) (cam.z - windZ), time);
-        heavy = Math.max(heavy, Storms.tornadoRain((float) (cam.x - windX), (float) (cam.z - windZ), time));
-        int step = heavy > 0.25f ? 1 : COL;
+        boolean refresh = gameTime - cacheTick >= 4L || gameTime < cacheTick
+                || Math.abs(cam.x - cacheX) > 3.0 || Math.abs(cam.z - cacheZ) > 3.0;
+        float heavy = cacheHeavy;
+        if (refresh) {
+            heavy = Storms.squallRain((float) (cam.x - windX), (float) (cam.z - windZ), time);
+            heavy = Math.max(heavy, Storms.tornadoRain((float) (cam.x - windX), (float) (cam.z - windZ), time));
+            rebuildColumns(level, cam, windX, windZ, time, base, heavy, cloudBase);
+            cacheTick = gameTime;
+            cacheX = cam.x;
+            cacheZ = cam.z;
+            cacheHeavy = heavy;
+        }
+        playSound(level, cam, windX, windZ, time, base, gameTime, heavy);
+        if (!cacheAny || ccount == 0) return;
         float len = LEN + 2.6f * heavy;
 
-        int gx0 = Mth.floor((cam.x - RADIUS - NODE) / NODE) * NODE;
-        int gz0 = Mth.floor((cam.z - RADIUS - NODE) / NODE) * NODE;
-        boolean any = false;
-        for (int i = 0; i < G; i++) {
-            float wx = gx0 + i * NODE;
-            for (int j = 0; j < G; j++) {
-                float wz = gz0 + j * NODE;
-                float v = rainAt(wx, wz, windX, windZ, time, base);
-                GRID[i * G + j] = v;
-                if (v > 0.01f) any = true;
-            }
-        }
-
-        playSound(level, cam, windX, windZ, time, base, gameTime, heavy);
-        if (!any) return;
-
-        // вітер нахиляє краплі: верх смужки зсунутий проти вітру
-        float slantX = Mth.clamp((float) (-Wind.localX() * (14.0 + 20.0 * heavy + 18.0 * Wind.boost())), -7.0f, 7.0f);
-        float slantZ = Mth.clamp((float) (-Wind.localZ() * (14.0 + 20.0 * heavy + 18.0 * Wind.boost())), -7.0f, 7.0f);
+        // вітер нахиляє краплі: тангенс кута від вертикалі росте з силою вітру (разом з вітром торнадо)
+        double wxs = Wind.localX() * (1.0 + 0.8 * heavy);
+        double wzs = Wind.localZ() * (1.0 + 0.8 * heavy);
+        double wsp = Math.sqrt(wxs * wxs + wzs * wzs);
+        float tilt = (float) Math.min(2.2, wsp * 9.0 + 0.35 * heavy * Math.min(1.0, wsp * 20.0)); // 2.2 ~ 65 градусів
+        float dirX = wsp > 1.0e-6 ? (float) (wxs / wsp) : 0.0f;
+        float dirZ = wsp > 1.0e-6 ? (float) (wzs / wsp) : 0.0f;
+        float slantX = -dirX * tilt * len;
+        float slantZ = -dirZ * tilt * len;
 
         BufferBuilder bb = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
-
-        int cx0 = Mth.floor((cam.x - RADIUS) / step) * step;
-        int cz0 = Mth.floor((cam.z - RADIUS) / step) * step;
-        int steps = (2 * RADIUS) / step + 2;
         float camX = (float) cam.x;
         float camZ = (float) cam.z;
+        float camY = (float) cam.y;
+        float r2max = (float) (RADIUS * RADIUS);
+        int quads = 0;
+        for (int i = 0; i < ccount; i++) {
+            float yBottom = CGR[i];
+            float phase = CPH[i];
+            float f = (phase * FALL_H + time * SPEED) % FALL_H;
+            float y0 = yBottom + FALL_H - f - len;
+            if (y0 < yBottom) y0 = yBottom;
+            float hAbove = y0 - yBottom;
+            float dx = CPX[i] - dirX * tilt * hAbove - camX;
+            float dz = CPZ[i] - dirZ * tilt * hAbove - camZ;
+            float dist2 = dx * dx + dz * dz;
+            if (dist2 > r2max || dist2 < 1.0f) continue;
+            float inten = CIN[i];
+            float dist = Mth.sqrt(dist2);
+            float hw = (0.02f + 0.0028f * dist) * (1.0f + 0.6f * heavy);
+            float inv = hw / dist;
+            float perpX = -dz * inv;
+            float perpZ = dx * inv;
 
-        for (int a = 0; a < steps; a++) {
-            int bx = cx0 + a * step;
-            for (int c = 0; c < steps; c++) {
-                int bz = cz0 + c * step;
-                float px = bx + rnd(bx, bz, 1) * step;
-                float pz = bz + rnd(bx, bz, 2) * step;
-                float dx = px - camX;
-                float dz = pz - camZ;
-                float dist2 = dx * dx + dz * dz;
-                if (dist2 > (float) (RADIUS * RADIUS) || dist2 < 1.0f) continue;
+            int alpha = (int) ((170.0f + 70.0f * heavy) * (0.5f + 0.5f * inten));
+            int cBottom = (alpha << 24) | (200 << 16) | (215 << 8) | 235;
+            int cTop = ((alpha / 3) << 24) | (200 << 16) | (215 << 8) | 235;
 
-                float inten = sample(px, pz, gx0, gz0);
-                if (inten <= 0.01f) continue;
-                if (rnd(bx, bz, 3) > Math.min(1.0f, inten * (0.7f + 1.6f * heavy))) continue;
-
-                int ground = level.getHeight(Heightmap.Types.MOTION_BLOCKING, Mth.floor(px), Mth.floor(pz));
-                float yBottom = (float) ground;
-                if (yBottom + 2.0f > cloudBase) continue;
-
-                float phase = rnd(bx, bz, 4);
-                float f = (phase * FALL_H + time * SPEED) % FALL_H;
-                float y0 = yBottom + FALL_H - f - len;
-                if (y0 < yBottom) y0 = yBottom;
-                float y1 = y0 + len;
-
-                float dist = Mth.sqrt(dist2);
-                float hw = (0.02f + 0.0028f * dist) * (1.0f + 0.6f * heavy);
-                float perpX = -dz / dist * hw;
-                float perpZ = dx / dist * hw;
-
-                int alpha = (int) ((170.0f + 70.0f * heavy) * (0.5f + 0.5f * inten));
-                int cBottom = (alpha << 24) | (200 << 16) | (215 << 8) | 235;
-                int cTop = (200 << 16) | (215 << 8) | 235;  // прозорий верх смужки
-
-                float ry0 = y0 - (float) cam.y;
-                float ry1 = y1 - (float) cam.y;
-                bb.addVertex(dx - perpX, ry0, dz - perpZ).setColor(cBottom);
-                bb.addVertex(dx + perpX, ry0, dz + perpZ).setColor(cBottom);
-                bb.addVertex(dx + perpX + slantX, ry1, dz + perpZ + slantZ).setColor(cTop);
-                bb.addVertex(dx - perpX + slantX, ry1, dz - perpZ + slantZ).setColor(cTop);
-            }
+            float ry0 = y0 - camY;
+            float ry1 = ry0 + len;
+            bb.addVertex(dx - perpX, ry0, dz - perpZ).setColor(cBottom);
+            bb.addVertex(dx + perpX, ry0, dz + perpZ).setColor(cBottom);
+            bb.addVertex(dx + perpX + slantX, ry1, dz + perpZ + slantZ).setColor(cTop);
+            bb.addVertex(dx - perpX + slantX, ry1, dz - perpZ + slantZ).setColor(cTop);
+            quads++;
         }
+        if (quads == 0) return;
 
         MeshData mesh = bb.build();
         if (mesh == null) return;
@@ -129,7 +130,70 @@ final class RainRenderer {
         RenderSystem.depthMask(true);
     }
 
+    private static void rebuildColumns(ClientLevel level, Vec3 cam, double windX, double windZ, float time,
+                                       float base, float heavy, int cloudBase) {
+        ccount = 0;
+        cacheAny = false;
+        int step = heavy > 0.25f ? 1 : COL;
+        int pad = 8;   // запас на нахил: колонка може бути далі за радіус, а крапля — у ньому
+        int gx0 = Mth.floor((cam.x - RADIUS - pad - NODE) / NODE) * NODE;
+        int gz0 = Mth.floor((cam.z - RADIUS - pad - NODE) / NODE) * NODE;
+        int gsz = (2 * (RADIUS + pad)) / NODE + 5;
+        float[] grid = GRID_BIG;
+        for (int i = 0; i < gsz; i++) {
+            float wx = gx0 + i * NODE;
+            for (int j = 0; j < gsz; j++) {
+                float wz = gz0 + j * NODE;
+                float v = rainAt(wx, wz, windX, windZ, time, base);
+                grid[i * gsz + j] = v;
+                if (v > 0.01f) cacheAny = true;
+            }
+        }
+        if (!cacheAny) return;
+
+        int R = RADIUS + pad;
+        int cx0 = Mth.floor((cam.x - R) / step) * step;
+        int cz0 = Mth.floor((cam.z - R) / step) * step;
+        int steps = (2 * R) / step + 2;
+        float camX = (float) cam.x;
+        float camZ = (float) cam.z;
+        for (int a = 0; a < steps; a++) {
+            int bx = cx0 + a * step;
+            for (int c = 0; c < steps; c++) {
+                int bz = cz0 + c * step;
+                float px = bx + rnd(bx, bz, 1) * step;
+                float pz = bz + rnd(bx, bz, 2) * step;
+                float dx = px - camX;
+                float dz = pz - camZ;
+                if (dx * dx + dz * dz > (float) (R * R)) continue;
+
+                float fx = (px - gx0) / NODE;
+                float fz = (pz - gz0) / NODE;
+                int ix = Mth.clamp((int) fx, 0, gsz - 2);
+                int iz = Mth.clamp((int) fz, 0, gsz - 2);
+                float tx = Mth.clamp(fx - ix, 0.0f, 1.0f);
+                float tz = Mth.clamp(fz - iz, 0.0f, 1.0f);
+                float inten = Mth.lerp(tz, Mth.lerp(tx, grid[ix * gsz + iz], grid[(ix + 1) * gsz + iz]),
+                        Mth.lerp(tx, grid[ix * gsz + iz + 1], grid[(ix + 1) * gsz + iz + 1]));
+                if (inten <= 0.01f) continue;
+                if (rnd(bx, bz, 3) > Math.min(1.0f, inten * (0.7f + 1.6f * heavy))) continue;
+
+                int ground = level.getHeight(Heightmap.Types.MOTION_BLOCKING, Mth.floor(px), Mth.floor(pz));
+                if (ground + 2.0f > cloudBase) continue;
+                if (ccount >= MAXC) return;
+                CPX[ccount] = px;
+                CPZ[ccount] = pz;
+                CGR[ccount] = ground;
+                CIN[ccount] = inten;
+                CPH[ccount] = rnd(bx, bz, 4);
+                ccount++;
+            }
+        }
+    }
+
     static void clear() {
+        cacheTick = -100L;
+        ccount = 0;
         if (buffer != null) {
             buffer.close();
             buffer = null;
@@ -146,20 +210,6 @@ final class RainRenderer {
         float t = Mth.clamp((d - base) / 0.25f, 0.0f, 1.0f);
         float thick = Storms.smooth01((t - 0.2f) / 0.5f);
         return Mth.clamp((s - 0.08f) / 0.5f, 0.0f, 1.0f) * thick;
-    }
-
-    private static float sample(float px, float pz, int gx0, int gz0) {
-        float fx = (px - gx0) / NODE;
-        float fz = (pz - gz0) / NODE;
-        int ix = Mth.clamp((int) fx, 0, G - 2);
-        int iz = Mth.clamp((int) fz, 0, G - 2);
-        float tx = Mth.clamp(fx - ix, 0.0f, 1.0f);
-        float tz = Mth.clamp(fz - iz, 0.0f, 1.0f);
-        float a = GRID[ix * G + iz];
-        float b = GRID[(ix + 1) * G + iz];
-        float c = GRID[ix * G + iz + 1];
-        float d = GRID[(ix + 1) * G + iz + 1];
-        return Mth.lerp(tz, Mth.lerp(tx, a, b), Mth.lerp(tx, c, d));
     }
 
     private static void playSound(ClientLevel level, Vec3 cam, double windX, double windZ, float time, float base,
