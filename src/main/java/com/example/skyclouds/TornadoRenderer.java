@@ -29,8 +29,8 @@ import java.util.List;
 final class TornadoRenderer {
     private static final int SEG = 28;        // сегментів воронки по колу
     private static final int RINGS = 30;      // кілець по висоті
-    private static final int TEETH = 13;      // зубців диска
-    private static final int PER = 7;         // точок на зубець
+    private static final int TEETH = 26;      // зубців диска
+    private static final int PER = 5;         // точок на зубець
     private static final int MAX = 2;         // скільки торнадо малюємо одночасно
 
     private static VertexBuffer buffer;
@@ -49,7 +49,7 @@ final class TornadoRenderer {
         List<Storms.Cell> list = new ArrayList<>();
         for (int i = 0; i < Storms.activeSize(); i++) {
             Storms.Cell c = Storms.active(i);
-            if (c.tor && c.rot(time) > 0.02f) list.add(c);
+            if (c.tor && c.rot(time) > 0.004f) list.add(c);
         }
         if (list.isEmpty()) return;
         double ox = Wind.x(partial);
@@ -122,7 +122,8 @@ final class TornadoRenderer {
 
         // ------------------------------------------------ диск із зубцями-пилкою
         {
-            float rd = (60.0f + 110.0f * rot) * (0.9f + 0.1f * (float) Math.sin(time * 0.01f + c.id));
+            float fade = Storms.smooth01(rot / 0.45f);   // диск проступає поступово
+            float rd = (30.0f + 52.0f * Storms.smooth01(rot)) * (0.35f + 0.65f * fade) * (0.9f + 0.1f * (float) Math.sin(time * 0.01f + c.id));
             float y0 = yb - 6.0f;
             int m = TEETH * PER;
             int cols = m + 1;
@@ -147,11 +148,11 @@ final class TornadoRenderer {
                     int idx = f * cols + j;
                     px[idx] = fx + r * (float) Math.cos(a2);
                     pz[idx] = fz + r * (float) Math.sin(a2);
-                    py[idx] = y0 - (f == 0 ? 16.0f : (f == 1 ? 9.0f : 1.0f)) * rot * (0.75f + 0.5f * th);
+                    py[idx] = y0 - (f == 0 ? 6.0f : (f == 1 ? 3.0f : 0.5f)) * rot * (0.75f + 0.5f * th);
                     // темніше в центрі, світліше й прозоріше до рваного краю; сіро-синій відтінок, як у хмари
-                    float tone = (0.27f + 0.17f * fr[f] + 0.06f * u * fr[f]) * (0.92f + 0.16f * th)
+                    float tone = (0.40f + 0.16f * fr[f] + 0.05f * u * fr[f]) * (0.92f + 0.16f * th)
                             + 0.025f * (float) Math.sin(ang * 5.0f + 1.7f);
-                    float al = f == 0 ? 0.80f : (f == 1 ? 0.78f : 0.62f - 0.22f * u);
+                    float al = (f == 0 ? 0.80f : (f == 1 ? 0.78f : 0.62f - 0.22f * u)) * fade;
                     col[idx] = argbBlue(Math.min(0.6f, tone * flash), al);
                 }
             }
@@ -168,9 +169,9 @@ final class TornadoRenderer {
                 float th = toothRnd(jj / PER, c.id);
                 int e = 2 * cols + j;         // краю відповідає рядок f = 2
                 cx2[j] = px[e];
-                cy2[j] = py[e] + 6.0f * rot;
+                cy2[j] = py[e] + 1.5f * rot;
                 cz2[j] = pz[e];
-                cc2[j] = argbBlue(0.30f * (0.92f + 0.16f * th), 0.70f);
+                cc2[j] = argbBlue(0.42f * (0.92f + 0.16f * th), 0.70f * fade);
                 float lead = 0.30f * u;       // кінчик зубця загнутий у бік обертання
                 float dx0 = px[e] - fx;
                 float dz0 = pz[e] - fz;
@@ -178,9 +179,9 @@ final class TornadoRenderer {
                 float sl = (float) Math.sin(lead);
                 cx2[cols + j] = fx + (dx0 * cl - dz0 * sl) * 0.97f;
                 cz2[cols + j] = fz + (dx0 * sl + dz0 * cl) * 0.97f;
-                cy2[cols + j] = py[e] - 4.0f * rot - 22.0f * rot * (0.15f + 0.85f * u) * (0.55f + 0.7f * th);
+                cy2[cols + j] = py[e] + 0.3f * rot - 1.2f * rot * (0.5f + 0.8f * th);   // не звисає вниз: плаский рваний край
                 // низ клаптя майже розчиняється: рваний шлейф замість твердого краю
-                cc2[cols + j] = argbBlue(0.38f + 0.06f * th, 0.0f + 0.10f * (1.0f - u));
+                cc2[cols + j] = argbBlue(0.46f + 0.06f * th, 0.0f);
             }
             quads += grid(bb, 2, cols, cx2, cy2, cz2, cc2);
         }

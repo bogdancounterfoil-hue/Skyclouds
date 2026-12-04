@@ -91,6 +91,26 @@ public final class Storms {
      * Вітер крутиться проти годинникової стрілки й тягне всередину, тож напрямок залежить від того,
      * де гравець відносно торнадо.
      */
+    /** Град 0..1 у точці: перед формуванням торнадо, під ядром суперкомірки. */
+    static float hailAt(float xs, float zs, float time) {
+        float best = 0.0f;
+        for (int i = 0; i < activeSize(); i++) {
+            Cell c = active(i);
+            if (!c.tor || c.rot(time) < 0.15f) continue;
+            float a = c.torAge(time);
+            float w = smooth01((a - 500.0f) / 600.0f)
+                    * (1.0f - smooth01((a - (Cell.FUN_START + Cell.DESCENT * 0.5f)) / 500.0f));
+            if (w <= 0.01f) continue;
+            float cr = Math.max(40.0f, c.coreRadius(time));
+            float dx = xs - c.coreX(time);
+            float dz = zs - c.coreZ(time);
+            float d = (float) Math.sqrt(dx * dx + dz * dz) / cr;
+            float in = 1.0f - smooth01((d - 0.75f) / 0.55f);
+            best = Math.max(best, w * in * smooth01(c.amp(time) / 0.4f));
+        }
+        return best;
+    }
+
     static void tornadoField(float xs, float zs, float time) {
         torWindX = 0.0f;
         torWindZ = 0.0f;
@@ -240,28 +260,31 @@ public final class Storms {
             return integ * 0.006f;
         }
 
+        static final float GROW = 2400.0f;        // скільки тіків торнадо набирає силу після торкання землі
+        static final float HOLD = 3600.0f;        // скільки тримається на повній силі (з команди)
+
         /** Скільки воронки опустилося 0..1; 1 = торкається землі. */
         float prog(float time) {
             if (!tor) return 0.0f;
             float a = torAge(time);
             if (a <= FUN_START) return 0.0f;
             float down = smooth01((a - FUN_START) / DESCENT) * torReach;
-            float out = 1.0f;
-            if (!torForced) {
-                float end = FUN_START + DESCENT + (torReach < 0.999f ? 250.0f : torLife);
-                out = 1.0f - smooth01((a - end) / ROPE);
-            }
+            float end = FUN_START + DESCENT + (torForced ? GROW + HOLD : (torReach < 0.999f ? 250.0f : torLife));
+            float out = 1.0f - smooth01((a - end) / ROPE);
             return down * out * smooth01(amp(time) / 0.25f);
         }
 
-        /** Поточна сила торнадо як число EF (дробове). Природне набирає силу після торкання землі. */
+        /** Частка набраної сили 0..1 після торкання землі: торнадо починає слабким і росте до цільового EF. */
+        float growFrac(float time) {
+            float a = torAge(time) - (FUN_START + DESCENT * 0.9f);
+            return smooth01(a / GROW);
+        }
+
+        /** Поточна сила торнадо як число EF (дробове): від 0 після спавну до цільової. */
         float efNow(float time) {
             if (!tor) return 0.0f;
-            if (torForced) return torEF;
-            float a = torAge(time) - (FUN_START + DESCENT * 0.9f);
-            float e = torEF * (0.30f + 0.70f * smooth01(a / 2400.0f));
             float p = prog(time);
-            return e * (0.45f + 0.55f * smooth01(p / 0.9f));
+            return torEF * growFrac(time) * (0.45f + 0.55f * smooth01(p / 0.9f));
         }
 
         /** Позиція торнадо в просторі хмар: під опущеною стіною суперкомірки. */
@@ -277,7 +300,7 @@ public final class Storms {
         float torBaseRadius(float time) {
             float e = efNow(time);
             float p = prog(time);
-            return (1.5f + 0.9f * e) * (0.35f + 0.65f * smooth01(p));   // rope: тонкий канат
+            return (1.0f + 1.1f * e) * (0.35f + 0.65f * smooth01(p));   // rope: тонкий канат
         }
 
         /** Висота низу стіни-хмари над рівнем хмар (від'ємне число: нижче). */
@@ -291,7 +314,7 @@ public final class Storms {
             int i = Math.min(4, (int) e);
             float f = e - i;
             float m = EF_MPH[i] + (EF_MPH[i + 1] - EF_MPH[i]) * f;
-            return m * (0.8f + 0.2f * smooth01(prog(time) / 0.9f));
+            return m * (0.8f + 0.2f * smooth01(prog(time) / 0.9f)) * (0.65f + 0.35f * growFrac(time));
         }
 
         /** Вітер, миль/год, на відстані d від осі торнадо (на землі). */

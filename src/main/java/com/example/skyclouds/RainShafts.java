@@ -137,39 +137,61 @@ final class RainShafts {
         return quads;
     }
 
-    /** Шквал: суцільна стіна вздовж усієї лінії, передня й задня грані без проміжків. */
+    /**
+     * Шквал: замкнений заокруглений контур дощу (передня грань, задня й круглі торці), щоб збоку
+     * теж були стовпи дощу, а не плоска хмара з двома смугами.
+     */
     private static int wall(BufferBuilder bb, Storms.Cell c, float strength, Vec3 cam, double ox, double oz,
                             float time, int cloudBase, int groundY, float far) {
         float lh = c.lineHalf(time);
         float w = c.lineDepth(time);
-        float uMax = lh;
-        int n = Math.min(MAXP - 1, Math.max(2, (int) Math.ceil(2.0f * uMax / WALL_STEP)));
-        float step = 2.0f * uMax / n;
+        float U = lh * 0.94f;
+        int n = Math.min(100, Math.max(2, (int) Math.ceil(2.0f * U / WALL_STEP)));
+        float step = 2.0f * U / n;
         float yTop = cloudBase - c.drop() - 8.0f;
-        float[] vf = {-0.05f * w, -0.85f * w};
-        int quads = 0;
-
-        for (int face = 0; face < 2; face++) {
-            for (int i = 0; i <= n; i++) {
-                float u = -uMax + i * step;
-                float mu = 1.0f - Storms.smooth01((Math.abs(u) - lh * 0.72f) / (lh * 0.30f));
-                float v = vf[face] + c.bow(u, lh);
-                float xs = c.cx + u * -c.nz + v * c.nx;
-                float zs = c.cz + u * c.nx + v * c.nz;
+        float vf0 = -0.05f * w;
+        float vf1 = -0.85f * w;
+        float vc = 0.5f * (vf0 + vf1);
+        float hwv = 0.5f * (vf0 - vf1);
+        int CAP = 9;
+        int m = 0;
+        // 0: передня лінія, 1: торець +U, 2: задня лінія, 3: торець -U
+        for (int part = 0; part < 4; part++) {
+            int cnt = (part % 2 == 0) ? n + 1 : CAP;
+            for (int i = 0; i < cnt; i++) {
+                float u;
+                float v;
+                if (part == 0) {
+                    u = -U + i * step;
+                    v = vf0;
+                } else if (part == 2) {
+                    u = U - i * step;
+                    v = vf1;
+                } else {
+                    float th = (i + 1) * Mth.PI / (CAP + 1);
+                    float sgn = part == 1 ? 1.0f : -1.0f;
+                    u = sgn * (U + hwv * 0.75f * (float) Math.sin(th));
+                    v = vc + sgn * hwv * (float) Math.cos(th);
+                }
+                if (m >= MAXP) break;
+                float vb = v + c.bow(Mth.clamp(u, -lh, lh), lh);
+                float xs = c.cx + u * -c.nz + vb * c.nx;
+                float zs = c.cz + u * c.nx + vb * c.nz;
                 float rx = (float) (xs + ox - cam.x);
                 float rz = (float) (zs + oz - cam.z);
                 float d = Mth.sqrt(rx * rx + rz * rz);
-                PX[i] = rx;
-                PZ[i] = rz;
-                PK[i] = Projection.remapScale(far, d);
-                PA[i] = 0.97f * strength * mu * (0.88f + 0.12f * h(c.id, i, 41 + face))
+                float mu = 1.0f - 0.45f * Storms.smooth01((Math.abs(u) - lh * 0.6f) / (lh * 0.4f));
+                PX[m] = rx;
+                PZ[m] = rz;
+                PK[m] = Projection.remapScale(far, d);
+                PA[m] = 0.97f * strength * mu * (0.88f + 0.12f * h(c.id, m, 41))
                         * Storms.smooth01((d - 50.0f) / 160.0f);
-                PB[i] = groundFor((float) cam.y, groundY, d);
-                PP[i] = h(c.id + face * 13, i, 11) * 1.5f;
+                PB[m] = groundFor((float) cam.y, groundY, d);
+                PP[m] = h(c.id + part * 13, i, 11) * 1.5f;
+                m++;
             }
-            quads += emit(bb, n + 1, false, yTop, cam, time, c.flash);
         }
-        return quads;
+        return emit(bb, m, true, yTop, cam, time, c.flash);
     }
 
     /**

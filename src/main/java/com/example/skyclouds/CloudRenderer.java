@@ -175,6 +175,10 @@ public final class CloudRenderer {
         SquallDamage.render(cam, partial, modelView, projection);
         TornadoEffects.render(cam, partial, modelView, projection);
 
+        if (cam.y < height) {
+            RenderSystem.setShaderColor(r2, g2, b2, 1.0f);
+            Hail.render(level, cam, wx, wz, time, modelView, projection);
+        }
         if (CloudConfig.RAIN.get() && cam.y < height) {
             RenderSystem.setShaderColor(r2, g2, b2, 1.0f);
             RainRenderer.render(level, cam, wx, wz, time, coverage,
@@ -198,6 +202,7 @@ public final class CloudRenderer {
         SquallDamage.clear();
         TornadoRenderer.clear();
         TornadoEffects.clear();
+        Hail.clear();
         RainShafts.clear();
         Lightning.clear();
         RainRenderer.clear();
@@ -571,22 +576,26 @@ public final class CloudRenderer {
         float wz = Storms.warpZ;
 
         float minWave = 3.0f * cell;
-        float sum = noise3(wx * 0.01175f, wz * 0.01175f, time * 0.00025f, 1) * 0.50f;
-        float weight = 0.50f;
+        // великі хмарні маси (період ~500 блоків) домінують; дрібні шари лише надають форму краям
+        float sum = noise3(wx * 0.0021f, wz * 0.0021f, time * 0.00012f, 5) * 0.50f
+                + noise3(wx * 0.0055f + 31.0f, wz * 0.0055f - 17.0f, time * 0.0002f, 6) * 0.26f;
+        float weight = 0.76f;
+        sum += noise3(wx * 0.01175f, wz * 0.01175f, time * 0.00025f, 1) * 0.16f;
+        weight += 0.16f;
         if (minWave <= 33.0f) {
             float x2 = wx * 0.8480f - wz * 0.5299f;
             float z2 = wx * 0.5299f + wz * 0.8480f;
-            sum += noise3(x2 * 0.03f, z2 * 0.03f, time * 0.00035f, 2) * 0.26f;
-            weight += 0.26f;
+            sum += noise3(x2 * 0.03f, z2 * 0.03f, time * 0.00035f, 2) * 0.10f;
+            weight += 0.10f;
         }
         if (minWave <= 14.0f) {
             float x3 = wx * 0.4384f - wz * 0.8988f;
             float z3 = wx * 0.8988f + wz * 0.4384f;
-            sum += noise3(x3 * 0.07f, z3 * 0.07f, time * 0.0005f, 3) * 0.13f;
-            weight += 0.13f;
+            sum += noise3(x3 * 0.07f, z3 * 0.07f, time * 0.0005f, 3) * 0.06f;
+            weight += 0.06f;
         }
         float raw = sum / weight;
-        float d = Mth.clamp((raw - 0.5f) * 1.6f + 0.5f, 0.0f, 1.0f);
+        float d = Mth.clamp((raw - 0.5f) * 2.4f + 0.5f, 0.0f, 1.0f);
 
         float life = noise3(wx * 0.004f, wz * 0.004f, time * 0.00015f, 11);
         return Mth.clamp(d + (life - 0.5f) * 0.5f + storm * 0.55f, 0.0f, 1.0f);

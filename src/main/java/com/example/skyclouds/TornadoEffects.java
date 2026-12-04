@@ -208,7 +208,9 @@ public final class TornadoEffects {
             double ddz = cz - pz;
             double pd = Math.sqrt(ddx * ddx + ddz * ddz);
             if (pd > VIEW + 140.0) continue;
-            scour(level, cx, cz, rbase * 2.2f + 5.0f, 22, px, pz);
+            float rs0 = rbase * 1.6f + 1.5f;
+            int samp0 = Mth.clamp((int) (rs0 * rs0 * 0.18f), 6, 40);
+            scour(level, cx, cz, rs0, samp0, px, pz, c.efNow(time), c);
             wind(mc, level, c, cx, cz, time, px, pz, now);
             ambient(mc, level, c, cx, cz, time, rbase);
             grayParticles(level, c, cx, cz, time, rbase);
@@ -226,7 +228,7 @@ public final class TornadoEffects {
             if (dx * dx + dz * dz < 25.0f) return;
         }
         LAST_TRAIL.put(c.id, new float[] {(float) x, (float) z});
-        TRAIL.add(new float[] {(float) x, (float) z, rbase * 2.2f + 5.0f});
+        TRAIL.add(new float[] {(float) x, (float) z, rbase * 1.6f + 1.5f});
         if (TRAIL.size() > 6000) {
             TRAIL.remove(0);
             if (trailCursor > 0) trailCursor--;
@@ -240,13 +242,13 @@ public final class TornadoEffects {
             if (trailCursor >= n) trailCursor = 0;
             float[] t = TRAIL.get(trailCursor++);
             if (Math.abs(t[0] - px) > VIEW + 20.0 || Math.abs(t[1] - pz) > VIEW + 20.0) continue;
-            scour(level, t[0], t[1], t[2], 5, px, pz);
+            scour(level, t[0], t[1], t[2], 5, px, pz, 0.0f, null);
         }
     }
 
     /** Слід: трава під торнадо стає землею, дрібні рослини зникають. */
     private static void scour(ClientLevel level, double cx, double cz, float rs, int samples,
-                              double px, double pz) {
+                              double px, double pz, float ef, Storms.Cell cell) {
         final MinecraftServer srv = Minecraft.getInstance().getSingleplayerServer();
         if (srv != null) {
             // в одиночній грі землю роблять прямо на сервері: без привидів і без залежності від клієнтських висотних карт
@@ -255,7 +257,8 @@ public final class TornadoEffects {
             final double fz = cz;
             final float fr = rs;
             final int fn = samples;
-            srv.execute(() -> scourServer(srv.getLevel(dim), fx, fz, fr, fn));
+            final boolean dk = ef >= 2.0f;
+            srv.execute(() -> scourServer(srv.getLevel(dim), fx, fz, fr, fn, dk));
             return;
         }
         for (int s = 0; s < samples; s++) {
@@ -293,7 +296,9 @@ public final class TornadoEffects {
     private static int scHeal;
     private static final long REGROW = 6000L;
 
-    private static void scourServer(ServerLevel sl, double cx, double cz, float rs, int samples) {
+    private static final HashMap<Long, Byte> HITS = new HashMap<>();
+
+    private static void scourServer(ServerLevel sl, double cx, double cz, float rs, int samples, boolean dark) {
         if (sl == null) return;
         long now = sl.getGameTime();
         for (int s = 0; s < samples; s++) {
@@ -307,6 +312,18 @@ public final class TornadoEffects {
             if (by <= sl.getMinBuildHeight()) continue;
             BlockPos pos = new BlockPos(bx, by, bz);
             BlockState st = sl.getBlockState(pos);
+            // де торнадо сильніше EF2 стоїть довго, ґрунт стає темнішим (брудом); поруч, де лише пройшло, звичайна земля
+            if (dark && r < rs * 0.8 && (st.is(Blocks.DIRT) || st.is(Blocks.GRASS_BLOCK) || st.is(Blocks.PODZOL))) {
+                if (HITS.size() > 60000) HITS.clear();
+                long key = pos.asLong();
+                Byte hv = HITS.get(key);
+                int hits = (hv == null ? 0 : hv) + 1;
+                HITS.put(key, (byte) Math.min(100, hits));
+                if (hits >= 16) {
+                    sl.setBlock(pos, Blocks.MUD.defaultBlockState(), 18);
+                    continue;
+                }
+            }
             if (st.is(Blocks.GRASS_BLOCK) || st.is(Blocks.PODZOL) || st.is(Blocks.MYCELIUM)) {
                 sl.setBlock(pos, Blocks.DIRT.defaultBlockState(), 18);
                 SC_POS[scNext] = pos.asLong();
@@ -540,6 +557,17 @@ public final class TornadoEffects {
             if ((n.isAir() || !n.canOcclude()) && level.canSeeSky(m)) return true;
         }
         return false;
+    }
+
+    static boolean exposedPublic(ClientLevel level, BlockPos pos) {
+        return exposed(level, pos);
+    }
+
+    /** Град розбиває скляну панель: по-справжньому на сервері, тож вона не повертається після перезаходу. */
+    static void hailBreak(ClientLevel level, BlockPos pos, BlockState st) {
+        record(pos, st.getBlock(), false);
+        setReal(level, pos, Blocks.AIR.defaultBlockState(), st.getBlock());
+        level.levelEvent(2001, pos, Block.getId(st));
     }
 
     private static int dirtDone;
