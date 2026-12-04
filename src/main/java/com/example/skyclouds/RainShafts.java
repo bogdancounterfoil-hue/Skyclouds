@@ -52,7 +52,7 @@ final class RainShafts {
     /** Поблизу камери завіса зникає, щоб не закривати огляд. */
     private static float near(float rx, float rz) {
         float d = Mth.sqrt(rx * rx + rz * rz);
-        return Storms.smooth01((d - 40.0f) / 120.0f);
+        return Storms.smooth01((d - 90.0f) / 200.0f);
     }
 
     static void render(Vec3 cam, float partial, float time, int cloudBase, int groundY,
@@ -63,11 +63,15 @@ final class RainShafts {
         BufferBuilder bb = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
         int quads = 0;
 
+        // усередині зони дощу завіси не видно зовсім: там лише дощ і туман
+        float inside = Storms.fogFactor((float) (cam.x - ox), (float) (cam.z - oz), time);
+        float outside = 1.0f - Storms.smooth01(inside / 0.45f);
+        if (outside <= 0.01f) return;
         for (int i = 0; i < Storms.activeSize(); i++) {
             Storms.Cell c = Storms.active(i);
             float amp = c.amp(time);
             if (amp <= 0.25f) continue;
-            float strength = Mth.clamp((amp - 0.2f) / 0.4f, 0.0f, 1.0f);
+            float strength = Mth.clamp((amp - 0.2f) / 0.4f, 0.0f, 1.0f) * outside;
             if (c.tor) {
                 // коли торнадо сформувалось, стовпи дощу зникають, лишається звичайний дощ
                 strength *= 1.0f - Storms.smooth01((c.prog(time) - 0.35f) / 0.4f);

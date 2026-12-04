@@ -107,7 +107,7 @@ final class TornadoRenderer {
 
         // ------------------------------------------------ диск із зубцями-пилкою
         {
-            float rd = (90.0f + 190.0f * rot) * (0.9f + 0.1f * (float) Math.sin(time * 0.01f + c.id));
+            float rd = (60.0f + 110.0f * rot) * (0.9f + 0.1f * (float) Math.sin(time * 0.01f + c.id));
             float y0 = yb - 6.0f;
             int m = TEETH * PER;
             int cols = m + 1;
@@ -129,7 +129,7 @@ final class TornadoRenderer {
                     int idx = f * cols + j;
                     px[idx] = fx + r * (float) Math.cos(a2);
                     pz[idx] = fz + r * (float) Math.sin(a2);
-                    py[idx] = y0 - (f == 0 ? 40.0f : (f == 1 ? 22.0f : 2.0f)) * rot;
+                    py[idx] = y0 - (f == 0 ? 16.0f : (f == 1 ? 9.0f : 1.0f)) * rot;
                     float tone = 0.30f + 0.04f * (float) Math.sin(ang * 5.0f + 1.7f) + 0.05f * fr[f];
                     col[idx] = argb(Math.min(0.6f, tone * flash), 0.98f - 0.1f * fr[f], 0.0f);
                 }
@@ -156,7 +156,7 @@ final class TornadoRenderer {
                 float sl = (float) Math.sin(lead);
                 cx2[cols + j] = fx + (dx0 * cl - dz0 * sl) * 0.97f;
                 cz2[cols + j] = fz + (dx0 * sl + dz0 * cl) * 0.97f;
-                cy2[cols + j] = py[e] - 12.0f * rot - 75.0f * rot * (0.1f + 0.9f * u);
+                cy2[cols + j] = py[e] - 4.0f * rot - 22.0f * rot * (0.15f + 0.85f * u);
                 cc2[cols + j] = argb(0.24f + 0.04f * u, 1.0f, 0.0f);
             }
             quads += grid(bb, 2, cols, cx2, cy2, cz2, cc2);

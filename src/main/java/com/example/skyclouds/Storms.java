@@ -852,6 +852,29 @@ public final class Storms {
         return best;
     }
 
+    /** Злива біля торнадо 0..1: чим сильніше торнадо, тим сильніший дощ (EF0 слабкий, EF5 найсильніший). */
+    static float tornadoRain(float xs, float zs, float time) {
+        float best = 0.0f;
+        for (int i = 0; i < ACTIVE.size(); i++) {
+            Cell c = ACTIVE.get(i);
+            if (!c.tor) continue;
+            float p = c.prog(time);
+            if (p < 0.2f) continue;
+            float e = Mth.clamp(c.efNow(time), 0.0f, 5.0f);
+            int k = Math.min(4, (int) e);
+            float lvl = RAIN_BY_EF[k] + (RAIN_BY_EF[k + 1] - RAIN_BY_EF[k]) * (e - k);
+            float dx = xs - c.torX(time);
+            float dz = zs - c.torZ(time);
+            float d = Mth.sqrt(dx * dx + dz * dz);
+            float env = 1.0f - smooth01(d / (380.0f + 50.0f * e));
+            float v = lvl * env * smooth01(p / 0.5f);
+            if (v > best) best = v;
+        }
+        return best;
+    }
+
+    private static final float[] RAIN_BY_EF = {0.25f, 0.35f, 0.5f, 0.7f, 0.88f, 1.0f};
+
     /** Миль/год вітру торнадо в точці простору хмар (0, якщо торнадо поруч немає). */
     static float tornadoMph(float xs, float zs, float time) {
         float best = 0.0f;

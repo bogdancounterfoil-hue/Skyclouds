@@ -170,6 +170,11 @@ public final class TornadoEffects {
         tickCount++;
         reapply(level);
         moveDebris(now);
+        final MinecraftServer healSrv = mc.getSingleplayerServer();
+        if (healSrv != null && scN > 0) {
+            final net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level> hd = level.dimension();
+            healSrv.execute(() -> healServer(healSrv.getLevel(hd)));
+        }
 
         if (!CloudConfig.ENABLED.get()) return;
         float time = (float) now;
@@ -242,6 +247,17 @@ public final class TornadoEffects {
     /** Слід: трава під торнадо стає землею, дрібні рослини зникають. */
     private static void scour(ClientLevel level, double cx, double cz, float rs, int samples,
                               double px, double pz) {
+        final MinecraftServer srv = Minecraft.getInstance().getSingleplayerServer();
+        if (srv != null) {
+            // в одиночній грі землю роблять прямо на сервері: без привидів і без залежності від клієнтських висотних карт
+            final net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level> dim = level.dimension();
+            final double fx = cx;
+            final double fz = cz;
+            final float fr = rs;
+            final int fn = samples;
+            srv.execute(() -> scourServer(srv.getLevel(dim), fx, fz, fr, fn));
+            return;
+        }
         for (int s = 0; s < samples; s++) {
             double a = Math.random() * 6.2831853;
             double r = Math.sqrt(Math.random()) * rs;
@@ -266,6 +282,58 @@ public final class TornadoEffects {
                 record(up, us.getBlock(), false);
                 setReal(level, up, Blocks.AIR.defaultBlockState(), us.getBlock());
             }
+        }
+    }
+
+    // що вже перетворено на землю (позиція, серверний тік): трава не відростає перші 5 хвилин
+    private static final long[] SC_POS = new long[30000];
+    private static final long[] SC_T = new long[30000];
+    private static int scN;
+    private static int scNext;
+    private static int scHeal;
+    private static final long REGROW = 6000L;
+
+    private static void scourServer(ServerLevel sl, double cx, double cz, float rs, int samples) {
+        if (sl == null) return;
+        long now = sl.getGameTime();
+        for (int s = 0; s < samples; s++) {
+            double a = Math.random() * 6.2831853;
+            double r = Math.sqrt(Math.random()) * rs;
+            int bx = Mth.floor(cx + Math.cos(a) * r);
+            int bz = Mth.floor(cz + Math.sin(a) * r);
+            BlockPos probe = new BlockPos(bx, 64, bz);
+            if (!sl.hasChunkAt(probe)) continue;
+            int by = sl.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz) - 1;
+            if (by <= sl.getMinBuildHeight()) continue;
+            BlockPos pos = new BlockPos(bx, by, bz);
+            BlockState st = sl.getBlockState(pos);
+            if (st.is(Blocks.GRASS_BLOCK) || st.is(Blocks.PODZOL) || st.is(Blocks.MYCELIUM)) {
+                sl.setBlock(pos, Blocks.DIRT.defaultBlockState(), 18);
+                SC_POS[scNext] = pos.asLong();
+                SC_T[scNext] = now;
+                scNext = (scNext + 1) % SC_POS.length;
+                if (scN < SC_POS.length) scN++;
+                dirtDone++;
+            }
+            BlockPos up = pos.above();
+            BlockState us = sl.getBlockState(up);
+            if (!us.isAir() && BlockWind.isSoft(BlockWind.threshold(us))) {
+                sl.setBlock(up, Blocks.AIR.defaultBlockState(), 18);
+            }
+        }
+    }
+
+    /** Звичайна трава швидко відростає на землі поруч із травою; поки слід свіжий, повертаємо землю. */
+    private static void healServer(ServerLevel sl) {
+        if (sl == null || scN == 0) return;
+        long now = sl.getGameTime();
+        for (int k = 0; k < 40; k++) {
+            if (scHeal >= scN) scHeal = 0;
+            BlockPos pos = BlockPos.of(SC_POS[scHeal]);
+            if (now - SC_T[scHeal] < REGROW && sl.hasChunkAt(pos) && sl.getBlockState(pos).is(Blocks.GRASS_BLOCK)) {
+                sl.setBlock(pos, Blocks.DIRT.defaultBlockState(), 18);
+            }
+            scHeal++;
         }
     }
 

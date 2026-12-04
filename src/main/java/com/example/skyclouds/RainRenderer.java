@@ -40,6 +40,7 @@ final class RainRenderer {
         float base = 1.0f - (float) coverage;
         // злива шквалу: густіше, довші й товщі краплі, сильніший нахил
         float heavy = Storms.squallRain((float) (cam.x - windX), (float) (cam.z - windZ), time);
+        heavy = Math.max(heavy, Storms.tornadoRain((float) (cam.x - windX), (float) (cam.z - windZ), time));
         int step = heavy > 0.25f ? 1 : COL;
         float len = LEN + 2.6f * heavy;
 
