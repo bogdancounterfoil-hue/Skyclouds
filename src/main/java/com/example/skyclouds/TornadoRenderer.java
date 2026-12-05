@@ -72,6 +72,12 @@ final class TornadoRenderer {
         return dx * dx + dz * dz;
     }
 
+    /** Прогрес появи зубця 0..1: кожен має свій момент, тож диск збирається шматками. */
+    private static float tp(float rot, float th, int tooth) {
+        float thr = 0.50f * th + 0.35f * (tooth / (float) TEETH);
+        return Storms.smooth01((rot * 1.3f - thr) / 0.35f);
+    }
+
     private static float toothRnd(int tooth, int id) {
         int h = tooth * 374761393 + id * 668265263;
         h = (h ^ (h >>> 13)) * 1274126177;
@@ -123,7 +129,7 @@ final class TornadoRenderer {
         // ------------------------------------------------ диск із зубцями-пилкою
         {
             float fade = Storms.smooth01(rot / 0.45f);   // диск проступає поступово
-            float rd = (30.0f + 52.0f * Storms.smooth01(rot)) * (0.35f + 0.65f * fade) * (0.9f + 0.1f * (float) Math.sin(time * 0.01f + c.id));
+            float rd = (55.0f + 100.0f * Storms.smooth01(rot)) * (0.35f + 0.65f * fade) * (0.9f + 0.1f * (float) Math.sin(time * 0.01f + c.id));
             float y0 = yb - 6.0f;
             int m = TEETH * PER;
             int cols = m + 1;
@@ -138,9 +144,10 @@ final class TornadoRenderer {
                     int tooth = jj / PER;
                     float u = (jj % PER) / (float) PER;                     // 0..1 вздовж зубця
                     float th = toothRnd(tooth, c.id);                       // кожен зубець трохи інший
+                    float pt = tp(rot, th, tooth);                          // зубці проступають по черзі, а не всі разом
                     float ang = jj * (Mth.TWO_PI / m) + spin * 1.3f;
                     // повільний підйом і різкий спад: зубці нахилені, як у пилки, у бік обертання
-                    float edge = rd * (0.50f + 0.50f * u) * (0.80f + 0.35f * th)
+                    float edge = rd * (0.30f + 0.70f * pt) * (0.50f + 0.50f * u) * (0.80f + 0.35f * th)
                             * (1.0f + 0.05f * (float) Math.sin(jj * 1.7f + time * 0.02f));
                     float r = edge * fr[f];
                     float lead = 0.30f * u * fr[f];                         // нахил зубця
@@ -150,10 +157,11 @@ final class TornadoRenderer {
                     pz[idx] = fz + r * (float) Math.sin(a2);
                     py[idx] = y0 - (f == 0 ? 6.0f : (f == 1 ? 3.0f : 0.5f)) * rot * (0.75f + 0.5f * th);
                     // темніше в центрі, світліше й прозоріше до рваного краю; сіро-синій відтінок, як у хмари
-                    float tone = (0.40f + 0.16f * fr[f] + 0.05f * u * fr[f]) * (0.92f + 0.16f * th)
-                            + 0.025f * (float) Math.sin(ang * 5.0f + 1.7f);
-                    float al = (f == 0 ? 0.80f : (f == 1 ? 0.78f : 0.62f - 0.22f * u)) * fade;
-                    col[idx] = argbBlue(Math.min(0.6f, tone * flash), al);
+                    // колір воронки: світло-сірий, трохи темніший до центру
+                    float tone = (0.44f + 0.20f * fr[f] + 0.04f * u * fr[f]) * (0.94f + 0.12f * th)
+                            + 0.02f * (float) Math.sin(ang * 5.0f + 1.7f);
+                    float al = (f == 0 ? 0.86f : (f == 1 ? 0.82f : 0.66f - 0.22f * u)) * fade * pt;
+                    col[idx] = argb(Math.min(0.72f, tone * flash), al, 0.0f);
                 }
             }
             quads += grid(bb, 3, cols, px, py, pz, col);
@@ -171,7 +179,7 @@ final class TornadoRenderer {
                 cx2[j] = px[e];
                 cy2[j] = py[e] + 1.5f * rot;
                 cz2[j] = pz[e];
-                cc2[j] = argbBlue(0.42f * (0.92f + 0.16f * th), 0.70f * fade);
+                cc2[j] = argb(0.60f * (0.94f + 0.12f * th), 0.70f * fade * tp(rot, th, jj / PER), 0.0f);
                 float lead = 0.30f * u;       // кінчик зубця загнутий у бік обертання
                 float dx0 = px[e] - fx;
                 float dz0 = pz[e] - fz;
@@ -181,7 +189,7 @@ final class TornadoRenderer {
                 cz2[cols + j] = fz + (dx0 * sl + dz0 * cl) * 0.97f;
                 cy2[cols + j] = py[e] + 0.3f * rot - 1.2f * rot * (0.5f + 0.8f * th);   // не звисає вниз: плаский рваний край
                 // низ клаптя майже розчиняється: рваний шлейф замість твердого краю
-                cc2[cols + j] = argbBlue(0.46f + 0.06f * th, 0.0f);
+                cc2[cols + j] = argb(0.64f + 0.06f * th, 0.0f, 0.0f);
             }
             quads += grid(bb, 2, cols, cx2, cy2, cz2, cc2);
         }

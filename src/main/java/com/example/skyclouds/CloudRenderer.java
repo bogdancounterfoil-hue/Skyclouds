@@ -10,7 +10,9 @@ import com.mojang.blaze3d.vertex.VertexFormat;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.GameRenderer;
+import net.minecraft.core.BlockPos;
 import net.minecraft.util.Mth;
+import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
@@ -81,7 +83,16 @@ public final class CloudRenderer {
         double coverage = CloudConfig.COVERAGE.get();
         boolean farOn = farBlocks > nearBlocks;
 
-        int height = CloudConfig.HEIGHT.get();
+        // висота хмар відносно місцевості: у плоскому світі (земля на -60) це рівно налаштування,
+        // у звичайному піднімається разом із рівнем землі, щоб низ суперкомірки не опинявся в пагорбах
+        if (heightOffset == Integer.MIN_VALUE) {
+            BlockPos gp = BlockPos.containing(cam.x, cam.y, cam.z);
+            if (level.hasChunkAt(gp)) {
+                int g = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, gp.getX(), gp.getZ());
+                heightOffset = Mth.clamp(g + 60, 0, 200);
+            }
+        }
+        int height = CloudConfig.HEIGHT.get() + (heightOffset == Integer.MIN_VALUE ? 0 : heightOffset);
         float time = (float) gameTime + partial;
         wantTop = cam.y > height - 8.0;
 
@@ -112,7 +123,7 @@ public final class CloudRenderer {
         Wind.setBoost(Storms.windBoost(camXs, camZs, time));
         Storms.tornadoField(camXs, camZs, time);
         Wind.setTornado(Storms.torWindX, Storms.torWindZ);
-        Wind.setSlow(Storms.torSlow);
+        Wind.setSlow(1.0);   // хмари не залежать від того, де стоїть гравець
         float rainFog = cam.y < height ? Storms.fogFactor(camXs, camZs, time) : 0.0f;
         StormFog.update(Math.max(rainFog, Storms.torFog), Storms.torFog);
 
@@ -203,6 +214,7 @@ public final class CloudRenderer {
         TornadoRenderer.clear();
         TornadoEffects.clear();
         Hail.clear();
+        heightOffset = Integer.MIN_VALUE;
         RainShafts.clear();
         Lightning.clear();
         RainRenderer.clear();
@@ -569,6 +581,8 @@ public final class CloudRenderer {
      * втричі довша за крок сітки (інакше шум "рветься" і хмари виходять квадратними).
      * Плюс повільні регіональні хвилі (хмари то густішають, то розсіюються) і вплив шторму.
      */
+    private static int heightOffset = Integer.MIN_VALUE;
+
     static float density(float x, float z, float time, int cell, float storm) {
         // хмари навколо штормів, що формуються, стягуються до їхніх центрів
         Storms.warp(x, z, time);

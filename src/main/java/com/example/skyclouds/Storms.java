@@ -289,11 +289,11 @@ public final class Storms {
 
         /** Позиція торнадо в просторі хмар: під опущеною стіною суперкомірки. */
         float torX(float time) {
-            return cx + (float) Math.cos(ph2) * 0.35f * curRadius(time) + driftX(id, time);
+            return cx + (float) Math.cos(ph2) * 0.72f * curRadius(time) + driftX(id, time);
         }
 
         float torZ(float time) {
-            return cz + (float) Math.sin(ph2) * 0.35f * curRadius(time) + driftZ(id, time);
+            return cz + (float) Math.sin(ph2) * 0.72f * curRadius(time) + driftZ(id, time);
         }
 
         /** Радіус воронки біля землі, блоків. */

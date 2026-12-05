@@ -312,7 +312,7 @@ public final class TornadoEffects {
             if (by <= sl.getMinBuildHeight()) continue;
             BlockPos pos = new BlockPos(bx, by, bz);
             BlockState st = sl.getBlockState(pos);
-            // де торнадо сильніше EF2 стоїть довго, ґрунт стає темнішим (брудом); поруч, де лише пройшло, звичайна земля
+            // де торнадо сильніше EF2 стоїть довго, ґрунт стає темнішим (грубий ґрунт); поруч, де лише пройшло, звичайна земля
             if (dark && r < rs * 0.8 && (st.is(Blocks.DIRT) || st.is(Blocks.GRASS_BLOCK) || st.is(Blocks.PODZOL))) {
                 if (HITS.size() > 60000) HITS.clear();
                 long key = pos.asLong();
@@ -320,7 +320,7 @@ public final class TornadoEffects {
                 int hits = (hv == null ? 0 : hv) + 1;
                 HITS.put(key, (byte) Math.min(100, hits));
                 if (hits >= 16) {
-                    sl.setBlock(pos, Blocks.MUD.defaultBlockState(), 18);
+                    sl.setBlock(pos, Blocks.COARSE_DIRT.defaultBlockState(), 18);
                     continue;
                 }
             }

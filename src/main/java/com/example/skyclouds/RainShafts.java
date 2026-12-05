@@ -97,6 +97,11 @@ final class RainShafts {
         RenderSystem.depthMask(true);
     }
 
+    /** Стовп дощу поступово спускається від хмари до землі й густішає; кожен має свій момент. */
+    private static float descent(float amp, float stagger) {
+        return Storms.smooth01((amp - 0.22f - 0.18f * stagger) / 0.32f);
+    }
+
     private static float groundFor(float cameraY, int groundY, float dist) {
         return Math.min(groundY, cameraY - 0.25f * Math.max(0.0f, dist - 150.0f));
     }
@@ -129,7 +134,9 @@ final class RainShafts {
                 PZ[i] = rz;
                 PK[i] = k;
                 PA[i] = 0.92f * strength * near(rx, rz) * (0.80f + 0.20f * h(c.id, i + s * 64, 5));
-                PB[i] = groundFor((float) cam.y, groundY, d);
+                float dsc = descent(c.amp(time), h(c.id + s * 5, i, 21));
+                PB[i] = yTop + (groundFor((float) cam.y, groundY, d) - yTop) * dsc;
+                PA[i] *= 0.30f + 0.70f * dsc;
                 PP[i] = h(c.id + s * 7, i, 9) * 1.5f;
             }
             quads += emit(bb, SEG, true, yTop, cam, time, c.flash);
@@ -186,7 +193,9 @@ final class RainShafts {
                 PK[m] = Projection.remapScale(far, d);
                 PA[m] = 0.97f * strength * mu * (0.88f + 0.12f * h(c.id, m, 41))
                         * Storms.smooth01((d - 50.0f) / 160.0f);
-                PB[m] = groundFor((float) cam.y, groundY, d);
+                float dsc = descent(c.amp(time), h(c.id, m / 3, 77));
+                PB[m] = yTop + (groundFor((float) cam.y, groundY, d) - yTop) * dsc;
+                PA[m] *= 0.30f + 0.70f * dsc;
                 PP[m] = h(c.id + part * 13, i, 11) * 1.5f;
                 m++;
             }
