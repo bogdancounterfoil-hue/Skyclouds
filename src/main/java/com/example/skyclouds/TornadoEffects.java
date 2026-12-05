@@ -257,8 +257,13 @@ public final class TornadoEffects {
             final double fz = cz;
             final float fr = rs;
             final int fn = samples;
-            final boolean dk = ef >= 2.0f;
-            srv.execute(() -> scourServer(srv.getLevel(dim), fx, fz, fr, fn, dk));
+            // від EF2 у смузі, де проходить сама воронка, уся поверхня стає темним ґрунтом, суцільною смугою
+            final float core = ef >= 1.5f ? rs * 0.8f : 0.0f;
+            srv.execute(() -> {
+                ServerLevel sl = srv.getLevel(dim);
+                scourServer(sl, fx, fz, fr, fn);
+                if (core > 0.0f) coreServer(sl, fx, fz, core);
+            });
             return;
         }
         for (int s = 0; s < samples; s++) {
@@ -296,9 +301,31 @@ public final class TornadoEffects {
     private static int scHeal;
     private static final long REGROW = 6000L;
 
-    private static final HashMap<Long, Byte> HITS = new HashMap<>();
+        /** Суцільне коло темного ґрунту (coarse dirt) під самою воронкою: без шахматного розсіювання. */
+    private static void coreServer(ServerLevel sl, double cx, double cz, float r) {
+        if (sl == null) return;
+        int ir = (int) Math.ceil(r);
+        int x0 = Mth.floor(cx);
+        int z0 = Mth.floor(cz);
+        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
+        for (int dx = -ir; dx <= ir; dx++) {
+            for (int dz = -ir; dz <= ir; dz++) {
+                if (dx * dx + dz * dz > r * r) continue;
+                int x = x0 + dx;
+                int z = z0 + dz;
+                m.set(x, 64, z);
+                if (!sl.hasChunkAt(m)) continue;
+                int y = sl.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z) - 1;
+                m.set(x, y, z);
+                BlockState st = sl.getBlockState(m);
+                if (st.is(Blocks.GRASS_BLOCK) || st.is(Blocks.DIRT) || st.is(Blocks.PODZOL) || st.is(Blocks.MYCELIUM)) {
+                    sl.setBlock(m, Blocks.COARSE_DIRT.defaultBlockState(), 18);
+                }
+            }
+        }
+    }
 
-    private static void scourServer(ServerLevel sl, double cx, double cz, float rs, int samples, boolean dark) {
+    private static void scourServer(ServerLevel sl, double cx, double cz, float rs, int samples) {
         if (sl == null) return;
         long now = sl.getGameTime();
         for (int s = 0; s < samples; s++) {
@@ -312,18 +339,6 @@ public final class TornadoEffects {
             if (by <= sl.getMinBuildHeight()) continue;
             BlockPos pos = new BlockPos(bx, by, bz);
             BlockState st = sl.getBlockState(pos);
-            // де торнадо сильніше EF2 стоїть довго, ґрунт стає темнішим (грубий ґрунт); поруч, де лише пройшло, звичайна земля
-            if (dark && r < rs * 0.8 && (st.is(Blocks.DIRT) || st.is(Blocks.GRASS_BLOCK) || st.is(Blocks.PODZOL))) {
-                if (HITS.size() > 60000) HITS.clear();
-                long key = pos.asLong();
-                Byte hv = HITS.get(key);
-                int hits = (hv == null ? 0 : hv) + 1;
-                HITS.put(key, (byte) Math.min(100, hits));
-                if (hits >= 16) {
-                    sl.setBlock(pos, Blocks.COARSE_DIRT.defaultBlockState(), 18);
-                    continue;
-                }
-            }
             if (st.is(Blocks.GRASS_BLOCK) || st.is(Blocks.PODZOL) || st.is(Blocks.MYCELIUM)) {
                 sl.setBlock(pos, Blocks.DIRT.defaultBlockState(), 18);
                 SC_POS[scNext] = pos.asLong();
@@ -587,9 +602,20 @@ public final class TornadoEffects {
                 if (sl == null || !sl.hasChunkAt(p)) return;
                 if (sl.getBlockState(p).getBlock() != expected) return;
                 sl.setBlock(p, state, 18);
+                if (state.isAir()) dropDependents(sl, p);
             });
         }
         level.setBlock(pos, state, 18);
+    }
+
+    /** Те, що трималося на зірваному блоці (смолоскипи, таблички, кнопки, рослини), теж падає. */
+    private static void dropDependents(ServerLevel sl, BlockPos p) {
+        for (int k = 0; k < 6; k++) {
+            BlockPos np = p.offset(DX[k], DY[k], DZ[k]);
+            BlockState n = sl.getBlockState(np);
+            if (n.isAir()) continue;
+            if (!n.canSurvive(sl, np)) sl.setBlock(np, Blocks.AIR.defaultBlockState(), 18);
+        }
     }
 
     private static void record(BlockPos pos, Block orig, boolean dirt) {

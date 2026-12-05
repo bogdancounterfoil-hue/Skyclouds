@@ -289,11 +289,17 @@ public final class Storms {
 
         /** Позиція торнадо в просторі хмар: під опущеною стіною суперкомірки. */
         float torX(float time) {
-            return cx + (float) Math.cos(ph2) * 0.72f * curRadius(time) + driftX(id, time);
+            return cx + (float) Math.cos(ph2) * torOffset(time) + driftX(id, time);
         }
 
         float torZ(float time) {
-            return cz + (float) Math.sin(ph2) * 0.72f * curRadius(time) + driftZ(id, time);
+            return cz + (float) Math.sin(ph2) * torOffset(time) + driftZ(id, time);
+        }
+
+        /** Відстань торнадо від центру: скраю суперкомірки, але так, щоб диск не виступав за хмару. */
+        float torOffset(float time) {
+            float r = curRadius(time);
+            return Math.max(0.15f * r, Math.min(0.75f * r, 0.88f * r - 170.0f));
         }
 
         /** Радіус воронки біля землі, блоків. */
@@ -727,10 +733,11 @@ public final class Storms {
         for (int s = slot0 - 2; s <= slot0; s++) {
             for (int ix = gx - SEV_RANGE; ix <= gx + SEV_RANGE; ix++) {
                 for (int iz = gz - SEV_RANGE; iz <= gz + SEV_RANGE; iz++) {
-                    if (rnd(ix, iz, s, 21) > 0.05f * freq) continue;
+                    float r0 = rnd(ix, iz, s, 21);
+                    if (r0 > 0.031f * freq) continue;   // суперкомірки 0.020, шквали 0.011 на клітку за слот
                     float start = (s + rnd(ix, iz, s, 22)) * SEV_SLOT;
                     float v = 0.75f + 0.5f * rnd(ix, iz, s, 23);
-                    boolean sup = rnd(ix, iz, s, 24) < 0.4f;
+                    boolean sup = r0 < 0.020f * freq;
                     float cx = (ix + rnd(ix, iz, s, 25)) * SEV_CELL;
                     float cz = (iz + rnd(ix, iz, s, 26)) * SEV_CELL;
                     int id = -9000000 - (int) (rnd(ix, iz, s, 27) * 8000000.0f);

@@ -137,6 +137,13 @@ public final class CloudRenderer {
         float r = shade;
         float g = shade;
         float b = Math.min(1.0f, shade + (1.0f - day) * 0.08f);
+        // у густій зливі хмари тонуть у тумані: фарбуємо їх у колір туману, небо закриває купол
+        float hide = StormFog.hide();
+        if (hide > 0.01f) {
+            r = Mth.lerp(hide, r, StormFog.FOG_RGB[0] / 0.55f);
+            g = Mth.lerp(hide, g, StormFog.FOG_RGB[1] / 0.55f);
+            b = Mth.lerp(hide, b, StormFog.FOG_RGB[2] / 0.55f);
+        }
         float r2 = r;
         float g2 = g;
         float b2 = b;
@@ -154,6 +161,9 @@ public final class CloudRenderer {
         debugFarLayer = FAR.has;
         debugHorizon = HorizonRenderer.has();
         debugFarExtent = FAR.extent;
+
+        StormFog.drawDome(modelView, projection);
+        RenderSystem.setShader(GameRenderer::getPositionColorShader);
 
         // найдальші хмари: без запису глибини, щоб не перекривали ближчі шари
         RenderSystem.depthMask(false);

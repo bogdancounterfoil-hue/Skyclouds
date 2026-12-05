@@ -112,6 +112,9 @@ final class TornadoRenderer {
         double cdx = c.cx + ox - cam.x;
         double cdz = c.cz + oz - cam.z;
         float k = Projection.cellScale(far, (float) Math.sqrt(cdx * cdx + cdz * cdz), c);
+        // воронка й пил малюються зі своїм масштабом: глибина має збігатися з реальною землею й будівлями,
+        // інакше торнадо видно крізь блоки; диск лишається в масштабі хмари, щоб збігатися з нею
+        float kt = Projection.scaleFor(far, dist + 60.0f);
 
         float rot = c.rot(time);
         float prog = c.prog(time);
@@ -193,12 +196,18 @@ final class TornadoRenderer {
             }
             quads += grid(bb, 2, cols, cx2, cy2, cz2, cc2);
         }
+        if (quads > 0) {
+            flush(bb, quads, k, shadeR, shadeG, shadeB, modelView, projection);
+            bb = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+            quads = 0;
+        }
+        k = kt;
 
         // ------------------------------------------------ воронка (rope)
         float fxTip = fx;
         float fzTip = fz;
         if (prog > 0.015f) {
-            float yTop = yb + 90.0f;                 // верх ховається всередині хмари
+            float yTop = yb - 12.5f;                 // верх закінчується під центром диска й не стирчить над ним
             float yTip = yb - prog * (yb - yG);
             float len = yTop - yTip;
             float rbase = Math.max(c.torBaseRadius(time), 0.8f);
@@ -286,6 +295,11 @@ final class TornadoRenderer {
             quads += grid(bb, rows, cols, px, py, pz, col);
         }
 
+        flush(bb, quads, k, shadeR, shadeG, shadeB, modelView, projection);
+    }
+
+    private static void flush(BufferBuilder bb, int quads, float k, float shadeR, float shadeG, float shadeB,
+                              Matrix4f modelView, Matrix4f projection) {
         if (quads == 0) return;
         MeshData mesh = bb.build();
         if (mesh == null) return;

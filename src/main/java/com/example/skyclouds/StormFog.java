@@ -1,6 +1,15 @@
 package com.example.skyclouds;
 
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.BufferBuilder;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.vertex.MeshData;
+import com.mojang.blaze3d.vertex.Tesselator;
+import com.mojang.blaze3d.vertex.VertexBuffer;
+import com.mojang.blaze3d.vertex.VertexFormat;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.GameRenderer;
+import org.joml.Matrix4f;
 import net.minecraft.client.renderer.FogRenderer;
 import net.minecraft.util.Mth;
 import net.minecraft.world.level.material.FogType;
@@ -15,7 +24,7 @@ import net.neoforged.neoforge.client.event.ViewportEvent;
  */
 @EventBusSubscriber(modid = SkyCloudsMod.MOD_ID, value = Dist.CLIENT)
 public final class StormFog {
-    private static final float TARGET_FAR = 36.0f;   // дальність видимості в повну зливу, блоків
+    private static final float TARGET_FAR = 17.0f;   // дальність видимості в повну зливу, блоків
     private static float factor;
     private static float brown;
 
@@ -29,9 +38,72 @@ public final class StormFog {
         if (brown < 0.002f) brown = 0.0f;
     }
 
+    static float level() {
+        return factor;
+    }
+
+    /** Останній колір туману (рахується в ComputeFogColor): ним фарбуємо купол замість неба. */
+    static final float[] FOG_RGB = {0.26f, 0.26f, 0.28f};
+
+    private static VertexBuffer dome;
+
+    /** Наскільки сховати небо й хмари за туманом 0..1: у густій зливі неба не видно взагалі. */
+    static float hide() {
+        return Storms.smooth01((factor - 0.30f) / 0.45f);
+    }
+
+    /** Купол кольору туману навколо камери: закриває блакить неба в дірках між хмарами. */
+    static void drawDome(Matrix4f modelView, Matrix4f projection) {
+        float hide = hide();
+        if (hide <= 0.01f) return;
+        if (dome == null) {
+            BufferBuilder bb = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+            int lat = 10;
+            int lon = 24;
+            for (int i = 0; i < lat; i++) {
+                float a0 = -Mth.PI * 0.5f + Mth.PI * i / lat;
+                float a1 = -Mth.PI * 0.5f + Mth.PI * (i + 1) / lat;
+                for (int j = 0; j < lon; j++) {
+                    float b0 = Mth.TWO_PI * j / lon;
+                    float b1 = Mth.TWO_PI * (j + 1) / lon;
+                    sv(bb, a0, b0);
+                    sv(bb, a0, b1);
+                    sv(bb, a1, b1);
+                    sv(bb, a1, b0);
+                }
+            }
+            MeshData mesh = bb.build();
+            if (mesh == null) return;
+            dome = new VertexBuffer(VertexBuffer.Usage.STATIC);
+            dome.bind();
+            dome.upload(mesh);
+            VertexBuffer.unbind();
+        }
+        float far = Projection.far(projection);
+        Matrix4f mv = new Matrix4f(modelView);
+        mv.scale(far * 0.97f, far * 0.97f, far * 0.97f);
+        RenderSystem.setShader(GameRenderer::getPositionColorShader);
+        RenderSystem.depthMask(false);
+        RenderSystem.setShaderColor(FOG_RGB[0], FOG_RGB[1], FOG_RGB[2], Math.min(1.0f, hide));
+        dome.bind();
+        dome.drawWithShader(mv, projection, RenderSystem.getShader());
+        VertexBuffer.unbind();
+        RenderSystem.setShaderColor(1.0f, 1.0f, 1.0f, 1.0f);
+        RenderSystem.depthMask(true);
+    }
+
+    private static void sv(BufferBuilder bb, float lat, float lon) {
+        float c = (float) Math.cos(lat);
+        bb.addVertex(c * (float) Math.cos(lon), (float) Math.sin(lat), c * (float) Math.sin(lon)).setColor(0xFFFFFFFF);
+    }
+
     static void reset() {
         factor = 0.0f;
         brown = 0.0f;
+        if (dome != null) {
+            dome.close();
+            dome = null;
+        }
     }
 
     /** У зливі туман темно-сірий, а не блакитний: крізь нього майже нічого не видно. */
@@ -50,6 +122,9 @@ public final class StormFog {
         event.setRed(Mth.lerp(t, event.getRed(), tr));
         event.setGreen(Mth.lerp(t, event.getGreen(), tg));
         event.setBlue(Mth.lerp(t, event.getBlue(), tb));
+        FOG_RGB[0] = event.getRed();
+        FOG_RGB[1] = event.getGreen();
+        FOG_RGB[2] = event.getBlue();
     }
 
     @SubscribeEvent
@@ -59,7 +134,7 @@ public final class StormFog {
         if (Minecraft.getInstance().level == null) return;
         if (event.getType() != FogType.NONE) return;
         float far = event.getFarPlaneDistance();
-        float target = TARGET_FAR - 16.0f * Mth.clamp(brown, 0.0f, 1.0f);   // у пилюці торнадо видно ще менше
+        float target = TARGET_FAR - 8.0f * Mth.clamp(brown, 0.0f, 1.0f);   // у пилюці торнадо видно ще менше
         if (far <= target) return;
         float nf = far + (target - far) * factor;
         event.setFarPlaneDistance(nf);
