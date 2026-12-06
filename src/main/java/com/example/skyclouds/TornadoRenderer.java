@@ -202,6 +202,7 @@ final class TornadoRenderer {
             bb = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
             quads = 0;
         }
+        final float kc = k;      // масштаб хмари
         k = kt;
 
         // ------------------------------------------------ воронка (rope)
@@ -262,7 +263,30 @@ final class TornadoRenderer {
                     col[idx] = argb(Math.min(0.75f, tone * flash), a, 0.0f);
                 }
             }
-            quads += grid(bb, RINGS + 1, cols, px, py, pz, col);
+            // низ воронки (біля землі) має реальну глибину, щоб будівлі й пагорби її закривали;
+            // верх, що йде в хмару, малюється в масштабі хмари, щоб хмара не обрізала воронку від диска
+            int iS = Mth.clamp((int) Math.ceil((yG + 70.0f - yTip) / Math.max(1.0f, len) * RINGS), 0, RINGS);
+            if (iS >= 1) {
+                quads += grid(bb, iS + 1, cols, px, py, pz, col);
+                flush(bb, quads, k, shadeR, shadeG, shadeB, modelView, projection);
+                bb = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+                quads = 0;
+            }
+            if (iS < RINGS) {
+                int rows = RINGS + 1 - iS;
+                float[] ux = new float[rows * cols];
+                float[] uy = new float[rows * cols];
+                float[] uz = new float[rows * cols];
+                int[] uc = new int[rows * cols];
+                System.arraycopy(px, iS * cols, ux, 0, rows * cols);
+                System.arraycopy(py, iS * cols, uy, 0, rows * cols);
+                System.arraycopy(pz, iS * cols, uz, 0, rows * cols);
+                System.arraycopy(col, iS * cols, uc, 0, rows * cols);
+                quads += grid(bb, rows, cols, ux, uy, uz, uc);
+                flush(bb, quads, kc, shadeR, shadeG, shadeB, modelView, projection);
+                bb = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+                quads = 0;
+            }
         }
 
         // ------------------------------------------------ пилова спідниця на землі

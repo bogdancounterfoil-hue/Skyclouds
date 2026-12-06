@@ -289,11 +289,11 @@ public final class Storms {
 
         /** Позиція торнадо в просторі хмар: під опущеною стіною суперкомірки. */
         float torX(float time) {
-            return cx + (float) Math.cos(ph2) * torOffset(time) + driftX(id, time);
+            return coreX(time) + (float) Math.cos(ph2) * torOffset(time) + driftX(id, time);
         }
 
         float torZ(float time) {
-            return cz + (float) Math.sin(ph2) * torOffset(time) + driftZ(id, time);
+            return coreZ(time) + (float) Math.sin(ph2) * torOffset(time) + driftZ(id, time);
         }
 
         /** Радіус диска обертання, блоків. */
@@ -303,8 +303,9 @@ public final class Storms {
 
         /** Відстань торнадо від центру: скраю суперкомірки, але так, щоб диск не виступав за хмару. */
         float torOffset(float time) {
-            float r = curRadius(time);
-            return Math.max(0.15f * r, Math.min(0.75f * r, 0.88f * r - 170.0f));
+            // від центру зони дощу: скраю, але диск (до ~155) повністю всередині завіси дощу
+            float cr = coreRadius(time);
+            return Math.max(0.2f * cr, 0.96f * 1.2f * cr * 0.8f - 195.0f + 0.0f);
         }
 
         /** Радіус воронки біля землі, блоків. */

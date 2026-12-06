@@ -257,8 +257,10 @@ public final class TornadoEffects {
             final double fz = cz;
             final float fr = rs;
             final int fn = samples;
-            // від EF2 у смузі, де проходить сама воронка, уся поверхня стає темним ґрунтом, суцільною смугою
-            final float core = ef >= 1.5f ? rs * 0.8f : 0.0f;
+            // у смузі, де проходить сама воронка (EF1+), поверхня стає темним ґрунтом суцільною смугою
+            // ширина смуги росте разом із воронкою (на початку 1-2 блоки) і так само вужчає наприкінці
+            final float coreW = Math.max(0.0f, (rs - 1.5f) / 1.6f * 1.25f);
+            final float core = (cell != null && cell.torEF >= 1 && coreW >= 0.7f) ? coreW : 0.0f;
             srv.execute(() -> {
                 ServerLevel sl = srv.getLevel(dim);
                 scourServer(sl, fx, fz, fr, fn);

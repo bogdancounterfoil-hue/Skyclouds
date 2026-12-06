@@ -126,7 +126,7 @@ final class RainShafts {
                 float sa = (float) Math.sin(a);
                 float n = 0.80f + 0.40f * CloudRenderer.noise3(ca * 1.3f + c.id * 0.37f + s * 3.0f, sa * 1.3f,
                         time * 0.0003f, 77);
-                float rad = coreR * fr[s] * n;
+                float rad = coreR * 1.2f * fr[s] * n;
                 float rx = cxr + ca * rad;
                 float rz = czr + sa * rad;
                 float d = Mth.sqrt(rx * rx + rz * rz);
