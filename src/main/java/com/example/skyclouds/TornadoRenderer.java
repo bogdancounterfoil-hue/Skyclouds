@@ -161,10 +161,11 @@ final class TornadoRenderer {
                     py[idx] = y0 - (f == 0 ? 6.0f : (f == 1 ? 3.0f : 0.5f)) * rot * (0.75f + 0.5f * th);
                     // темніше в центрі, світліше й прозоріше до рваного краю; сіро-синій відтінок, як у хмари
                     // колір воронки: світло-сірий, трохи темніший до центру
-                    float tone = (0.44f + 0.20f * fr[f] + 0.04f * u * fr[f]) * (0.94f + 0.12f * th)
+                    // колір і непрозорість як у нижньої хмари суперкомірки
+                    float tone = (0.36f + 0.10f * fr[f] + 0.04f * u * fr[f]) * (0.94f + 0.12f * th)
                             + 0.02f * (float) Math.sin(ang * 5.0f + 1.7f);
-                    float al = (f == 0 ? 0.86f : (f == 1 ? 0.82f : 0.66f - 0.22f * u)) * fade * pt;
-                    col[idx] = argb(Math.min(0.72f, tone * flash), al, 0.0f);
+                    float al = fade * pt;
+                    col[idx] = argbBlue(Math.min(0.7f, tone * flash), al);
                 }
             }
             quads += grid(bb, 3, cols, px, py, pz, col);
@@ -182,7 +183,7 @@ final class TornadoRenderer {
                 cx2[j] = px[e];
                 cy2[j] = py[e] + 1.5f * rot;
                 cz2[j] = pz[e];
-                cc2[j] = argb(0.60f * (0.94f + 0.12f * th), 0.70f * fade * tp(rot, th, jj / PER), 0.0f);
+                cc2[j] = argbBlue(0.40f * (0.94f + 0.12f * th), fade * tp(rot, th, jj / PER));
                 float lead = 0.30f * u;       // кінчик зубця загнутий у бік обертання
                 float dx0 = px[e] - fx;
                 float dz0 = pz[e] - fz;
@@ -192,7 +193,7 @@ final class TornadoRenderer {
                 cz2[cols + j] = fz + (dx0 * sl + dz0 * cl) * 0.97f;
                 cy2[cols + j] = py[e] + 0.3f * rot - 1.2f * rot * (0.5f + 0.8f * th);   // не звисає вниз: плаский рваний край
                 // низ клаптя майже розчиняється: рваний шлейф замість твердого краю
-                cc2[cols + j] = argb(0.64f + 0.06f * th, 0.0f, 0.0f);
+                cc2[cols + j] = argbBlue(0.44f + 0.04f * th, 0.0f);
             }
             quads += grid(bb, 2, cols, cx2, cy2, cz2, cc2);
         }
@@ -207,7 +208,7 @@ final class TornadoRenderer {
         float fxTip = fx;
         float fzTip = fz;
         if (prog > 0.015f) {
-            float yTop = yb - 12.5f;                 // верх закінчується під центром диска й не стирчить над ним
+            float yTop = yb + 20.0f;                 // верх заходить у диск і ховається в ньому, обриву від хмари нема
             float yTip = yb - prog * (yb - yG);
             float len = yTop - yTip;
             float rbase = Math.max(c.torBaseRadius(time), 0.8f);
@@ -226,7 +227,7 @@ final class TornadoRenderer {
             int[] col = new int[(RINGS + 1) * cols];
             for (int i = 0; i <= RINGS; i++) {
                 float t = (float) i / RINGS;
-                float tv = Math.min(1.4f, t * len / Math.max(1.0f, yb - yTip));
+                float tv = Math.min(1.0f, t * len / Math.max(1.0f, yb - yTip));
                 float rad = rTip + (rTop - rTip) * (float) Math.pow(tv, 3.0);
                 float s = (float) Math.pow(1.0f - t, 1.6);
                 // повільний плавний вигин канату

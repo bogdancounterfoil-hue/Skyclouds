@@ -117,7 +117,7 @@ final class RainShafts {
         double cdz = c.cz + oz - cam.z;
         float k = Projection.cellScale(far, (float) Math.sqrt(cdx * cdx + cdz * cdz), c);
         float yTop = cloudBase - c.drop() - 10.0f;
-        float[] fr = {0.85f};   // один основний шар завіси
+        float[] fr = {1.0f};   // один основний шар: найбільший, що обвиває всю суперкомірку
         int quads = 0;
         for (int s = 0; s < fr.length; s++) {
             for (int i = 0; i < SEG; i++) {

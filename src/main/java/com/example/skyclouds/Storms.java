@@ -296,6 +296,11 @@ public final class Storms {
             return cz + (float) Math.sin(ph2) * torOffset(time) + driftZ(id, time);
         }
 
+        /** Радіус диска обертання, блоків. */
+        float discRadius(float time) {
+            return 55.0f + 100.0f * smooth01(rot(time));
+        }
+
         /** Відстань торнадо від центру: скраю суперкомірки, але так, щоб диск не виступав за хмару. */
         float torOffset(float time) {
             float r = curRadius(time);
