@@ -8,6 +8,10 @@ import com.mojang.blaze3d.vertex.Tesselator;
 import com.mojang.blaze3d.vertex.VertexBuffer;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import net.minecraft.client.renderer.GameRenderer;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
@@ -112,10 +116,7 @@ final class TornadoRenderer {
         double cdx = c.cx + ox - cam.x;
         double cdz = c.cz + oz - cam.z;
         float k = Projection.cellScale(far, (float) Math.sqrt(cdx * cdx + cdz * cdz), c);
-        // воронка й пил малюються зі своїм масштабом: глибина має збігатися з реальною землею й будівлями,
-        // інакше торнадо видно крізь блоки; диск лишається в масштабі хмари, щоб збігатися з нею
-        float kt = Projection.scaleFor(far, dist + 60.0f);
-
+        float clipY = terrainClip(cam, tx, tz, dist);   // лінія, нижче якої воронку закриває рельєф
         float rot = c.rot(time);
         float prog = c.prog(time);
         float spin = c.rotAngle(time);
@@ -197,14 +198,6 @@ final class TornadoRenderer {
             }
             quads += grid(bb, 2, cols, cx2, cy2, cz2, cc2);
         }
-        if (quads > 0) {
-            flush(bb, quads, k, shadeR, shadeG, shadeB, modelView, projection);
-            bb = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
-            quads = 0;
-        }
-        final float kc = k;      // масштаб хмари
-        k = kt;
-
         // ------------------------------------------------ воронка (rope)
         float fxTip = fx;
         float fzTip = fz;
@@ -263,30 +256,8 @@ final class TornadoRenderer {
                     col[idx] = argb(Math.min(0.75f, tone * flash), a, 0.0f);
                 }
             }
-            // низ воронки (біля землі) має реальну глибину, щоб будівлі й пагорби її закривали;
-            // верх, що йде в хмару, малюється в масштабі хмари, щоб хмара не обрізала воронку від диска
-            int iS = Mth.clamp((int) Math.ceil((yG + 70.0f - yTip) / Math.max(1.0f, len) * RINGS), 0, RINGS);
-            if (iS >= 1) {
-                quads += grid(bb, iS + 1, cols, px, py, pz, col);
-                flush(bb, quads, k, shadeR, shadeG, shadeB, modelView, projection);
-                bb = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
-                quads = 0;
-            }
-            if (iS < RINGS) {
-                int rows = RINGS + 1 - iS;
-                float[] ux = new float[rows * cols];
-                float[] uy = new float[rows * cols];
-                float[] uz = new float[rows * cols];
-                int[] uc = new int[rows * cols];
-                System.arraycopy(px, iS * cols, ux, 0, rows * cols);
-                System.arraycopy(py, iS * cols, uy, 0, rows * cols);
-                System.arraycopy(pz, iS * cols, uz, 0, rows * cols);
-                System.arraycopy(col, iS * cols, uc, 0, rows * cols);
-                quads += grid(bb, rows, cols, ux, uy, uz, uc);
-                flush(bb, quads, kc, shadeR, shadeG, shadeB, modelView, projection);
-                bb = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
-                quads = 0;
-            }
+            fadeRows(col, py, RINGS + 1, cols, clipY);
+            quads += grid(bb, RINGS + 1, cols, px, py, pz, col);
         }
 
         // ------------------------------------------------ пилова спідниця на землі
@@ -317,10 +288,44 @@ final class TornadoRenderer {
                     col[idx] = argb(0.34f, a, 0.05f);
                 }
             }
+            fadeRows(col, py, rows, cols, clipY);
             quads += grid(bb, rows, cols, px, py, pz, col);
         }
 
         flush(bb, quads, k, shadeR, shadeG, shadeB, modelView, projection);
+    }
+
+    /**
+     * Воронка й диск малюються в масштабі хмари, тож за глибиною їх не закриває земля. Замість цього рахуємо,
+     * на якій висоті (щодо камери) рельєф і будівлі закривають погляд на торнадо, і ховаємо все, що нижче.
+     */
+    private static float terrainClip(Vec3 cam, double tx, double tz, float dist) {
+        ClientLevel lv = Minecraft.getInstance().level;
+        if (lv == null || dist < 24.0f) return -1.0e9f;
+        float maxSlope = -1.0e9f;
+        int n = Mth.clamp((int) (dist / 6.0f), 8, 64);
+        double ux = tx / dist;
+        double uz = tz / dist;
+        for (int i = 1; i <= n; i++) {
+            float d = dist * i / n - 4.0f;
+            if (d < 4.0f) continue;
+            int bx = Mth.floor(cam.x + ux * d);
+            int bz = Mth.floor(cam.z + uz * d);
+            if (!lv.hasChunkAt(new BlockPos(bx, 64, bz))) continue;
+            float h = lv.getHeight(Heightmap.Types.MOTION_BLOCKING, bx, bz);
+            maxSlope = Math.max(maxSlope, (h - (float) cam.y) / d);
+        }
+        return maxSlope < -1.0e8f ? -1.0e9f : maxSlope * dist;
+    }
+
+    private static void fadeRows(int[] col, float[] py, int rows, int cols, float clipY) {
+        if (clipY < -1.0e8f) return;
+        for (int i = 0; i < rows * cols; i++) {
+            float v = Storms.smooth01((py[i] - clipY + 6.0f) / 8.0f);
+            if (v >= 0.999f) continue;
+            int a = (int) (((col[i] >>> 24) & 0xFF) * v);
+            col[i] = (a << 24) | (col[i] & 0xFFFFFF);
+        }
     }
 
     private static void flush(BufferBuilder bb, int quads, float k, float shadeR, float shadeG, float shadeB,

@@ -200,18 +200,21 @@ public final class TornadoEffects {
                 GROUND.put(c.id, (float) mc.player.getY());
             }
 
-            if (!CloudConfig.TORNADO_DAMAGE.get() || prog < 0.97f) continue;
+            boolean touched = prog >= 0.97f;
+            // слабкий вітер працює вже під обертанням і під час опускання воронки: листя й дрібниці зриваються раніше
+            if (!CloudConfig.TORNADO_DAMAGE.get() || (!touched && c.rot(time) < 0.4f)) continue;
             double cx = wx + sway(c, time, rbase, false);
             double cz = wz + sway(c, time, rbase, true);
-            addTrail(c, cx, cz, rbase);
+            if (touched) addTrail(c, cx, cz, rbase);
             double ddx = cx - px;
             double ddz = cz - pz;
             double pd = Math.sqrt(ddx * ddx + ddz * ddz);
             if (pd > VIEW + 140.0) continue;
             float rs0 = rbase * 1.6f + 1.5f;
             int samp0 = Mth.clamp((int) (rs0 * rs0 * 0.18f), 6, 40);
-            scour(level, cx, cz, rs0, samp0, px, pz, c.efNow(time), c);
+            if (touched) scour(level, cx, cz, rs0, samp0, px, pz, c.efNow(time), c);
             wind(mc, level, c, cx, cz, time, px, pz, now);
+            if (!touched) continue;
             ambient(mc, level, c, cx, cz, time, rbase);
             grayParticles(level, c, cx, cz, time, rbase);
             pull(mc, level, c, cx, cz, time, rbase, now);
@@ -374,9 +377,9 @@ public final class TornadoEffects {
     /** Вітер зриває блоки, чий поріг нижчий за швидкість вітру в цій точці. */
     private static void wind(Minecraft mc, ClientLevel level, Storms.Cell c, double cx, double cz, float time,
                              double px, double pz, long now) {
-        float peak = c.torMph(time);
+        float peak = c.peakMph(time);
         float ef = Math.max(0.0f, c.efNow(time));
-        float rc = c.torBaseRadius(time) * 1.2f + 8.0f;
+        float rc = c.torBaseRadius(time) * 1.2f + 8.0f + (1.0f - Storms.smooth01(c.prog(time))) * (14.0f + 26.0f * c.rot(time));
         // де ще вітер сильніший за 50 миль/год
         float reach = Math.min(160.0f, rc * (float) Math.pow(Math.max(1.0f, peak / 50.0f), 0.6667));
         int samples = 40 + (int) (22.0f * ef);

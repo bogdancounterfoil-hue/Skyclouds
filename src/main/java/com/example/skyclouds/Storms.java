@@ -329,13 +329,26 @@ public final class Storms {
             return m * (0.8f + 0.2f * smooth01(prog(time) / 0.9f)) * (0.65f + 0.35f * growFrac(time));
         }
 
+        /** Слабкий вітер під обертанням ще до торкання землі: росте з обертанням, а коли воронка опускається, ще сильнішає. */
+        float preMph(float time) {
+            return 64.0f * smooth01((rot(time) - 0.35f) / 0.45f) + 22.0f * smooth01(prog(time));
+        }
+
+        /** Пікова швидкість вітру на землі, миль/год: слабкий вітер до торкання, потім росте до цільової сили EF. */
+        float peakMph(float time) {
+            return Math.max(preMph(time), torMph(time) * smooth01(prog(time) / 0.8f));
+        }
+
         /** Вітер, миль/год, на відстані d від осі торнадо (на землі). */
         float mphAt(float d, float time) {
             float p = prog(time);
-            if (p < 0.5f) return 0.0f;
-            float peak = torMph(time) * smooth01((p - 0.5f) / 0.45f);
-            float rc = torBaseRadius(time) * 1.2f + 8.0f;
-            if (d <= rc) return peak * (0.25f + 0.75f * d / rc);
+            float peak = peakMph(time);
+            if (peak <= 0.0f) return 0.0f;
+            float sp = smooth01(p);
+            // до торкання зона вітру ширша й рівніша, бо вона під усім обертанням
+            float rc = torBaseRadius(time) * 1.2f + 8.0f + (1.0f - sp) * (14.0f + 26.0f * rot(time));
+            float inner = 1.0f - 0.75f * sp;
+            if (d <= rc) return peak * (inner + (1.0f - inner) * d / rc);
             return peak * (float) Math.pow(rc / d, 1.5);
         }
 
