@@ -89,7 +89,7 @@ final class Hail {
                        Matrix4f mv, Matrix4f proj) {
         float inten = Storms.hailAt((float) (cam.x - windX), (float) (cam.z - windZ), time);
         level = inten;
-        if (inten <= 0.02f) return;
+        if (inten <= 0.02f || StormFog.inside() > 0.5f) return;
         BlockPos cp = BlockPos.containing(cam.x, cam.y, cam.z);
         if (!lv.canSeeSky(cp)) return;
         int n = (int) (MAXN * inten);

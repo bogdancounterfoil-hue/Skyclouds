@@ -64,7 +64,7 @@ final class RainShafts {
         int quads = 0;
 
         // усередині зони дощу завіси не видно зовсім: там лише дощ і туман
-        float inside = Storms.fogFactor((float) (cam.x - ox), (float) (cam.z - oz), time);
+        float inside = Math.max(Storms.fogFactor((float) (cam.x - ox), (float) (cam.z - oz), time), StormFog.inside());
         float outside = 1.0f - Storms.smooth01(inside / 0.45f);
         if (outside <= 0.01f) return;
         for (int i = 0; i < Storms.activeSize(); i++) {

@@ -84,6 +84,8 @@ public final class Storms {
     static float torWindX;
     static float torWindZ;
     static float torFog;
+    static float torBrown;     // пилова бурість серпанку: росте разом із силою торнадо
+    static float torInside;    // камера всередині воронки 0..1: білий туман на пів блока
     static float torSlow = 1.0f;
 
     /**
@@ -122,6 +124,8 @@ public final class Storms {
         torWindX = 0.0f;
         torWindZ = 0.0f;
         torFog = 0.0f;
+        torBrown = 0.0f;
+        torInside = 0.0f;
         float bestW = 0.0f;
         float slowest = 1.0f;
         for (int i = 0; i < ACTIVE.size(); i++) {
@@ -150,6 +154,12 @@ public final class Storms {
             float fr = 110.0f + rb * 10.0f + c.torMph(time) * 0.6f;
             float f = gate * (1.0f - smooth01(d / fr));
             if (f > torFog) torFog = f;
+            float br = f * smooth01(c.growFrac(time) / 0.6f);
+            if (br > torBrown) torBrown = br;
+            // усередині воронки (разом із її пиловою спідницею) нічого не видно, суцільний білий туман
+            float ir = rb * 1.2f + 3.0f;
+            float in = (1.0f - smooth01((d - rb * 0.6f) / ir)) * smooth01((p - 0.55f) / 0.35f);
+            if (in > torInside) torInside = in;
         }
         torSlow = slowest;
     }

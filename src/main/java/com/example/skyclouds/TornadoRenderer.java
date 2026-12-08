@@ -207,7 +207,9 @@ final class TornadoRenderer {
             float len = yTop - yTip;
             float rbase = Math.max(c.torBaseRadius(time), 0.8f);
             float rTip = Math.max(0.6f, rbase * 0.6f);
-            float rTop = 8.0f + 14.0f * rot + rbase * 2.0f;
+            // тонка при формуванні, ширшає разом із набором швидкості
+            float widen = 0.25f + 0.75f * Storms.smooth01(c.growFrac(time) / 0.85f);
+            float rTop = (4.0f + 18.0f * rot * widen) + rbase * 2.0f;
             float swayX = TornadoEffects.sway(c, time, rbase, false);
             float swayZ = TornadoEffects.sway(c, time, rbase, true);
             fxTip = fx + swayX;
@@ -251,7 +253,7 @@ final class TornadoRenderer {
                     float body = Mth.lerp(face, 0.36f, 0.66f);
                     body *= 1.0f - 0.28f * Storms.smooth01((t - 0.25f) / 0.75f);
                     body += 0.012f * (float) Math.sin(ang * 2.0f + t * 5.0f);
-                    float tone = Mth.lerp(formed, 0.14f + 0.10f * face, body);
+                    float tone = Mth.lerp(formed, 0.30f + 0.12f * face, body);   // сірий і на початку, не чорний
                     float a = Mth.lerp(formed, 0.60f + 0.37f * Mth.clamp(t * 5.0f, 0.0f, 1.0f), 1.0f);
                     col[idx] = argb(Math.min(0.75f, tone * flash), a, 0.0f);
                 }
@@ -285,7 +287,7 @@ final class TornadoRenderer {
                     pz[idx] = fzTip + (float) Math.sin(base) * rg * rf[i] * n;
                     py[idx] = yG + hf[i] * hd;
                     float a = 0.60f * dust * (1.0f - hf[i] * 0.85f) * (0.65f + 0.35f * (float) Math.sin(ang * 3.0f + 1.0f));
-                    col[idx] = argb(0.34f, a, 0.05f);
+                    col[idx] = argb(0.36f, a, 0.05f * Storms.smooth01(c.growFrac(time) / 0.6f));
                 }
             }
             fadeRows(col, py, rows, cols, clipY);
@@ -336,7 +338,8 @@ final class TornadoRenderer {
         if (buffer == null) {
             buffer = new VertexBuffer(VertexBuffer.Usage.DYNAMIC);
         }
-        RenderSystem.setShaderColor(Math.min(1.5f, shadeR), Math.min(1.5f, shadeG), Math.min(1.5f, shadeB), 1.0f);
+        RenderSystem.setShaderColor(Math.min(1.5f, shadeR), Math.min(1.5f, shadeG), Math.min(1.5f, shadeB),
+                Math.max(0.0f, 1.0f - StormFog.inside() * 1.1f));
         Matrix4f mv = new Matrix4f(modelView);
         mv.scale(k, k, k);
         buffer.bind();

@@ -66,7 +66,7 @@ final class RainRenderer {
             cacheHeavy = heavy;
         }
         playSound(level, cam, windX, windZ, time, base, gameTime, heavy);
-        if (!cacheAny || ccount == 0) return;
+        if (!cacheAny || ccount == 0 || StormFog.inside() > 0.5f) return;
         float len = LEN + 2.6f * heavy;
 
         // вітер нахиляє краплі: тангенс кута від вертикалі росте з силою вітру (разом з вітром торнадо)

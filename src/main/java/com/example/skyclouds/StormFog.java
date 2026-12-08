@@ -27,15 +27,23 @@ public final class StormFog {
     private static final float TARGET_FAR = 20.0f;   // дальність видимості в повну зливу, блоків
     private static float factor;
     private static float brown;
+    private static float inside;   // у воронці торнадо: білий туман
 
     private StormFog() {}
 
     /** Викликається раз на кадр: target 0..1 це бажана сила серпанку, змінюється плавно. */
-    static void update(float target, float dust) {
-        factor += (target - factor) * 0.04f;
+    static void update(float target, float dust, float in) {
+        factor += (target - factor) * 0.08f;
+        inside += (in - inside) * 0.30f;
+        if (inside < 0.003f) inside = 0.0f;
         if (factor < 0.002f) factor = 0.0f;
         brown += (dust - brown) * 0.04f;
         if (brown < 0.002f) brown = 0.0f;
+    }
+
+    /** Наскільки камера всередині воронки торнадо, 0..1. */
+    static float inside() {
+        return inside;
     }
 
     static float level() {
@@ -49,7 +57,7 @@ public final class StormFog {
 
     /** Наскільки сховати небо й хмари за туманом 0..1: у густій зливі неба не видно взагалі. */
     static float hide() {
-        return Storms.smooth01((factor - 0.30f) / 0.45f);
+        return Math.max(Storms.smooth01((factor - 0.12f) / 0.30f), Math.min(1.0f, inside * 1.5f));
     }
 
     /** Купол кольору туману навколо камери: закриває блакить неба в дірках між хмарами. */
@@ -103,6 +111,7 @@ public final class StormFog {
     static void reset() {
         factor = 0.0f;
         brown = 0.0f;
+        inside = 0.0f;
         if (dome != null) {
             dome.close();
             dome = null;
@@ -112,7 +121,7 @@ public final class StormFog {
     /** У зливі туман темно-сірий, а не блакитний: крізь нього майже нічого не видно. */
     @SubscribeEvent
     public static void onFogColor(ViewportEvent.ComputeFogColor event) {
-        if (factor <= 0.01f || !CloudConfig.ENABLED.get()) return;
+        if ((factor <= 0.01f && inside <= 0.01f) || !CloudConfig.ENABLED.get()) return;
         float t = Mth.clamp(factor * 1.5f, 0.0f, 1.0f);
         float avg = (event.getRed() + event.getGreen() + event.getBlue()) / 3.0f;
         float lum = Mth.clamp(avg / 0.7f, 0.2f, 1.0f);
@@ -122,9 +131,14 @@ public final class StormFog {
         float tr = Mth.lerp(b, gray * 0.92f, 0.46f * lum);
         float tg = Mth.lerp(b, gray * 1.0f, 0.37f * lum);
         float tb = Mth.lerp(b, gray * 1.16f, 0.27f * lum);
-        event.setRed(Mth.lerp(t, event.getRed(), tr));
-        event.setGreen(Mth.lerp(t, event.getGreen(), tg));
-        event.setBlue(Mth.lerp(t, event.getBlue(), tb));
+        float wr = Mth.lerp(t, event.getRed(), tr);
+        float wg = Mth.lerp(t, event.getGreen(), tg);
+        float wb = Mth.lerp(t, event.getBlue(), tb);
+        // усередині воронки туман білий
+        float wl = 0.88f * lum;
+        event.setRed(Mth.lerp(inside, wr, wl));
+        event.setGreen(Mth.lerp(inside, wg, wl * 1.01f));
+        event.setBlue(Mth.lerp(inside, wb, wl * 1.04f));
         FOG_RGB[0] = event.getRed();
         FOG_RGB[1] = event.getGreen();
         FOG_RGB[2] = event.getBlue();
@@ -132,17 +146,21 @@ public final class StormFog {
 
     @SubscribeEvent
     public static void onFog(ViewportEvent.RenderFog event) {
-        if (factor <= 0.01f || !CloudConfig.ENABLED.get()) return;
+        if ((factor <= 0.01f && inside <= 0.01f) || !CloudConfig.ENABLED.get()) return;
         if (event.getMode() != FogRenderer.FogMode.FOG_TERRAIN) return;
         if (Minecraft.getInstance().level == null) return;
         if (event.getType() != FogType.NONE) return;
         float far = event.getFarPlaneDistance();
         float target = TARGET_FAR - 8.0f * Mth.clamp(brown, 0.0f, 1.0f);   // у пилюці торнадо видно ще менше
+        target = Mth.lerp(inside, target, 0.5f);                          // у воронці видно півблока
         if (far <= target) return;
         // туман "дихає": хвилі зливи роблять видимість то трохи більшою, то меншою
         long gt = Minecraft.getInstance().level.getGameTime();
         float wave = 1.0f + 0.14f * (float) (Math.sin(gt * 0.021) * Math.sin(gt * 0.0093 + 1.7));
-        float nf = far + (target * wave - far) * factor;
+        float f = Math.max(factor, inside);
+        float tw = target * Mth.lerp(inside, wave, 1.0f);
+        // нелінійно: щойно входите в дощ, туман різко густішає, а не повільно наповзає
+        float nf = tw + (far - tw) * (float) Math.pow(1.0f - f, 3.0);
         event.setFarPlaneDistance(nf);
         // біля очей повітря чисте, густішає з відстанню: немає відчуття скляної кулі навколо
         event.setNearPlaneDistance(Math.min(event.getNearPlaneDistance(), nf * 0.02f));
