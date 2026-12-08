@@ -125,7 +125,8 @@ public final class CloudRenderer {
         Wind.setTornado(Storms.torWindX, Storms.torWindZ);
         Wind.setSlow(1.0);   // хмари не залежать від того, де стоїть гравець
         float rainFog = cam.y < height ? Storms.fogFactor(camXs, camZs, time) : 0.0f;
-        StormFog.update(Math.max(rainFog, Storms.torFog), Storms.torFog);
+        StormFog.update(Math.min(1.0f, Math.max(rainFog * 2.2f, Storms.torFog)), Storms.torBrown,
+                cam.y < height ? Storms.torInside : 0.0f);
 
         if (!NEAR.has && !FAR.has && !HorizonRenderer.has() && Storms.activeSize() == 0) return;
 
