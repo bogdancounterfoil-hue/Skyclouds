@@ -19,7 +19,8 @@ import java.util.Locale;
  * /vortex kill                                розсіяти всі шторми
  * /vortex wind [auto|швидкість]               показати чи задати вітер (блоків за секунду)
  *
- * Це клієнтська команда: шторми й вітер видно тільки вам, вони не змінюють справжню погоду сервера.
+ * Якщо на сервері є мод, команди виконує сервер (потрібні права оператора) і шторми однакові в усіх гравців;
+ * інакше вони локальні й видні тільки вам.
  */
 @EventBusSubscriber(modid = SkyCloudsMod.MOD_ID, value = Dist.CLIENT)
 public final class VortexCommand {
@@ -75,7 +76,9 @@ public final class VortexCommand {
         LocalPlayer player = mc.player;
         if (player == null || mc.level == null) return 0;
         long gameTime = mc.level.getGameTime();
-        Storms.summon(size, player.getX(), player.getZ(), Wind.x(0.0f), Wind.z(0.0f), gameTime);
+        if (!ClientNet.request(0, size.ordinal(), player.getX(), player.getZ(), 0.0, 0.0, 0.0)) {
+            Storms.summon(size, player.getX(), player.getZ(), Wind.x(0.0f), Wind.z(0.0f), gameTime);
+        }
         say("Шторм (" + size.label + ", " + size.duration + ") починає формуватися над вами з наявних хмар.");
         return 1;
     }
@@ -89,7 +92,9 @@ public final class VortexCommand {
         double yaw = Math.toRadians(player.getYRot());
         double sx = player.getX() - Math.sin(yaw) * 1500.0;
         double sz = player.getZ() + Math.cos(yaw) * 1500.0;
-        Storms.summonSupercell(sx, sz, Wind.x(0.0f), Wind.z(0.0f), gameTime);
+        if (!ClientNet.request(1, 0, sx, sz, 0.0, 0.0, 0.0)) {
+            Storms.summonSupercell(sx, sz, Wind.x(0.0f), Wind.z(0.0f), gameTime);
+        }
         say("Суперкомірка починає формуватися попереду, десь за 1500 блоків. Вона росте з наявних хмар близько 4 хвилин "
                 + "і живе приблизно 15 хвилин. Щоб вона швидше дійшла до вас, задайте вітер: /vortex wind 8");
         return 1;
@@ -103,7 +108,9 @@ public final class VortexCommand {
         double yaw = Math.toRadians(player.getYRot());
         double sx = player.getX() - Math.sin(yaw) * 1030.0;
         double sz = player.getZ() + Math.cos(yaw) * 1030.0;
-        Storms.summonTornado(ef, sx, sz, Wind.x(0.0f), Wind.z(0.0f), player.getX(), player.getZ(), gameTime);
+        if (!ClientNet.request(2, ef, sx, sz, player.getX(), player.getZ(), 0.0)) {
+            Storms.summonTornado(ef, sx, sz, Wind.x(0.0f), Wind.z(0.0f), player.getX(), player.getZ(), gameTime);
+        }
         say("Суперкомірка з торнадо EF" + ef + " формується попереду. Приблизно через 3-4 хвилини всередині почнеться обертання, "
                 + "далі з'явиться диск і воронка, яка опуститься і вже не зникне. Торнадо буде десь за 700 блоків; "
                 + "щоб воно дійшло, задайте вітер: /vortex wind 8");
@@ -155,7 +162,9 @@ public final class VortexCommand {
         // фронт стартує блоків за 1500 від гравця проти вітру
         double sx = player.getX() - nx * 1500.0;
         double sz = player.getZ() - nz * 1500.0;
-        Storms.summonSquall(stage, sx, sz, Wind.x(0.0f), Wind.z(0.0f), nx, nz, gameTime);
+        if (!ClientNet.request(3, stage, sx, sz, nx, nz, 0.0)) {
+            Storms.summonSquall(stage, sx, sz, Wind.x(0.0f), Wind.z(0.0f), nx, nz, gameTime);
+        }
 
         String what = stage == 1 ? "1: хмарна лінія без дощу"
                 : (stage == 2 ? "2: шквал із дощем і блискавками"
@@ -182,6 +191,10 @@ public final class VortexCommand {
     private static int kill() {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || mc.level == null) return 0;
+        if (ClientNet.request(4, 0, mc.player.getX(), mc.player.getZ(), 0.0, 0.0, 0.0)) {
+            say("Шторми розсіюються. Природні шторми не з'являтимуться кілька хвилин.");
+            return 1;
+        }
         int n = Storms.kill(mc.level.getGameTime());
         say("Шторми розсіюються (прикликаних: " + n + "). Природні шторми не з'являтимуться кілька хвилин.");
         return 1;
@@ -194,14 +207,20 @@ public final class VortexCommand {
     }
 
     private static int windSet(double blocksPerSecond) {
-        Wind.setOverride(blocksPerSecond / 20.0);
+        Minecraft mc = Minecraft.getInstance();
+        if (!ClientNet.request(5, 0, mc.player.getX(), mc.player.getZ(), 0.0, 0.0, blocksPerSecond / 20.0)) {
+            Wind.addEvent(mc.level.getGameTime(), blocksPerSecond / 20.0);
+        }
         say(String.format(Locale.ROOT, "Вітер задано: %.1f блоків/с. Хмари й шторми плавно прискорюються чи гальмують.",
                 blocksPerSecond));
         return 1;
     }
 
     private static int windAuto() {
-        Wind.auto();
+        Minecraft mc = Minecraft.getInstance();
+        if (!ClientNet.request(6, 0, mc.player.getX(), mc.player.getZ(), 0.0, 0.0, 0.0)) {
+            Wind.addEvent(mc.level.getGameTime(), -1.0);
+        }
         say("Вітер знову змінюється сам.");
         return 1;
     }

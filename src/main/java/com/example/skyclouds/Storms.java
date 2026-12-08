@@ -609,26 +609,37 @@ public final class Storms {
 
     /** Призвати шторм у світових координатах. Він формується з наявних хмар. */
     public static void summon(Size size, double worldX, double worldZ, double windX, double windZ, long gameTime) {
+        summon(size, worldX, worldZ, windX, windZ, gameTime, -1, 0.0f, 0.0f);
+    }
+
+    /** Те саме, але з ідентифікатором і фазами від сервера (id < 0: свої випадкові). */
+    public static void summon(Size size, double worldX, double worldZ, double windX, double windZ, long gameTime,
+                              int id, float fph1, float fph2) {
         if (SUMMONED.size() >= 8) {
             SUMMONED.remove(0);
         }
-        float ph1 = (float) (Math.random() * 6.2832);
-        float ph2 = (float) (Math.random() * 6.2832);
+        float ph1 = id >= 0 ? fph1 : (float) (Math.random() * 6.2832);
+        float ph2 = id >= 0 ? fph2 : (float) (Math.random() * 6.2832);
         lastSeen = -1.0f;
-        SUMMONED.add(new Cell(nextId++, (float) (worldX - windX), (float) (worldZ - windZ), (float) gameTime,
+        SUMMONED.add(new Cell(id >= 0 ? id : nextId++, (float) (worldX - windX), (float) (worldZ - windZ), (float) gameTime,
                 size.radius, size.form, size.hold, size.die, ph1, ph2, false, false, size.rate));
         dirty = true;
     }
 
     /** Призвати суперкомірку: велика об'ємна грозова хмара, що живе близько 15 хвилин. */
     public static void summonSupercell(double worldX, double worldZ, double windX, double windZ, long gameTime) {
+        summonSupercell(worldX, worldZ, windX, windZ, gameTime, -1, 0.0f, 0.0f);
+    }
+
+    public static void summonSupercell(double worldX, double worldZ, double windX, double windZ, long gameTime,
+                                       int id, float fph1, float fph2) {
         if (SUMMONED.size() >= 8) {
             SUMMONED.remove(0);
         }
-        float ph1 = (float) (Math.random() * 6.2832);
-        float ph2 = (float) (Math.random() * 6.2832);
+        float ph1 = id >= 0 ? fph1 : (float) (Math.random() * 6.2832);
+        float ph2 = id >= 0 ? fph2 : (float) (Math.random() * 6.2832);
         lastSeen = -1.0f;
-        SUMMONED.add(new Cell(nextId++, (float) (worldX - windX), (float) (worldZ - windZ), (float) gameTime,
+        SUMMONED.add(new Cell(id >= 0 ? id : nextId++, (float) (worldX - windX), (float) (worldZ - windZ), (float) gameTime,
                 950.0f, 4800.0f, 16000.0f, 3000.0f, ph1, ph2, false, true, 0.16f));
         dirty = true;
     }
@@ -639,12 +650,17 @@ public final class Storms {
      */
     public static void summonTornado(int ef, double worldX, double worldZ, double windX, double windZ,
                                      double towardX, double towardZ, long gameTime) {
+        summonTornado(ef, worldX, worldZ, windX, windZ, towardX, towardZ, gameTime, -1, 0.0f);
+    }
+
+    public static void summonTornado(int ef, double worldX, double worldZ, double windX, double windZ,
+                                     double towardX, double towardZ, long gameTime, int id, float fph1) {
         if (SUMMONED.size() >= 8) {
             SUMMONED.remove(0);
         }
-        float ph1 = (float) (Math.random() * 6.2832);
+        float ph1 = id >= 0 ? fph1 : (float) (Math.random() * 6.2832);
         float ph2 = (float) Math.atan2(towardZ - worldZ, towardX - worldX);
-        Cell c = new Cell(nextId++, (float) (worldX - windX), (float) (worldZ - windZ), (float) gameTime,
+        Cell c = new Cell(id >= 0 ? id : nextId++, (float) (worldX - windX), (float) (worldZ - windZ), (float) gameTime,
                 950.0f, 4800.0f, 16000.0f, 3000.0f, ph1, ph2, false, true, 0.16f);
         c.tor = true;
         c.torForced = true;
@@ -662,12 +678,17 @@ public final class Storms {
      */
     public static void summonSquall(int stage, double worldX, double worldZ, double windX, double windZ,
                                     double nx, double nz, long gameTime) {
+        summonSquall(stage, worldX, worldZ, windX, windZ, nx, nz, gameTime, -1);
+    }
+
+    public static void summonSquall(int stage, double worldX, double worldZ, double windX, double windZ,
+                                    double nx, double nz, long gameTime, int id) {
         if (SUMMONED.size() >= 8) {
             SUMMONED.remove(0);
         }
         float rate = stage <= 1 ? 0.0f : (stage == 2 ? 0.10f : 0.16f);
         float hold = stage <= 1 ? 14000.0f : (stage == 2 ? 22000.0f : 26000.0f);
-        Cell c = new Cell(nextId++, (float) (worldX - windX), (float) (worldZ - windZ), (float) gameTime,
+        Cell c = new Cell(id >= 0 ? id : nextId++, (float) (worldX - windX), (float) (worldZ - windZ), (float) gameTime,
                 2000.0f, 3600.0f, hold, 3000.0f, 0.0f, 0.0f, false, false, rate);
         c.sq = true;
         c.stage = stage;

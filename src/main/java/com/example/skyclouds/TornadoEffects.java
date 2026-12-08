@@ -113,7 +113,7 @@ public final class TornadoEffects {
     /** Рядки для /vortex tornadoinfo: що зараз робить торнадо. */
     static java.util.List<String> info(Minecraft mc, float time) {
         java.util.List<String> out = new ArrayList<>();
-        out.add("замінено на землю: " + dirtDone + ", зірвано блоків: " + removedDone + ", тіків ефектів: " + tickCount + ", змін блоків: " + RECORDS.size() + ", слід: " + TRAIL.size()
+        out.add("замінено на землю: " + ServerDamage.dirtDone + ", зірвано блоків: " + removedDone + ", тіків ефектів: " + tickCount + ", змін блоків: " + RECORDS.size() + ", слід: " + TRAIL.size()
                 + ", уламків: " + count + ", шкода: " + CloudConfig.TORNADO_DAMAGE.get());
         double ox = Wind.x(0.0f);
         double oz = Wind.z(0.0f);
@@ -167,15 +167,10 @@ public final class TornadoEffects {
             GROUND.clear();
         }
         lastTime = now;
+        ClientNet.flush();
         tickCount++;
         reapply(level);
         moveDebris(now);
-        final MinecraftServer healSrv = mc.getSingleplayerServer();
-        if (healSrv != null && scN > 0) {
-            final net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level> hd = level.dimension();
-            healSrv.execute(() -> healServer(healSrv.getLevel(hd)));
-        }
-
         if (!CloudConfig.ENABLED.get()) return;
         float time = (float) now;
         double ox = Wind.x(0.0f);
@@ -266,9 +261,18 @@ public final class TornadoEffects {
             final float core = (cell != null && cell.torEF >= 1 && coreW >= 0.7f) ? coreW : 0.0f;
             srv.execute(() -> {
                 ServerLevel sl = srv.getLevel(dim);
-                scourServer(sl, fx, fz, fr, fn);
-                if (core > 0.0f) coreServer(sl, fx, fz, core);
+                ServerDamage.scourServer(sl, fx, fz, fr, fn);
+                if (core > 0.0f) ServerDamage.coreServer(sl, fx, fz, core);
             });
+            return;
+        }
+        if (ClientNet.serverHasMod) {
+            // виділений сервер: просимо його зробити слід (пакети збираються й летять раз на тік)
+            final float coreW2 = Math.max(0.0f, (rs - 1.5f) / 1.6f * 1.25f);
+            final float core2 = (cell != null && cell.torEF >= 1 && coreW2 >= 0.7f) ? coreW2 : 0.0f;
+            if (Math.abs(cx - px) <= VIEW + 20.0 && Math.abs(cz - pz) <= VIEW + 20.0) {
+                ClientNet.queueScour(cx, cz, rs, samples, core2);
+            }
             return;
         }
         for (int s = 0; s < samples; s++) {
@@ -286,7 +290,7 @@ public final class TornadoEffects {
             if (st.is(Blocks.GRASS_BLOCK) || st.is(Blocks.PODZOL) || st.is(Blocks.MYCELIUM)) {
                 record(pos, st.getBlock(), true);
                 setReal(level, pos, Blocks.DIRT.defaultBlockState(), st.getBlock());
-                dirtDone++;
+                ServerDamage.dirtDone++;
             }
             // рослини на землі й над нею
             BlockPos up = pos.above();
@@ -295,82 +299,6 @@ public final class TornadoEffects {
                 record(up, us.getBlock(), false);
                 setReal(level, up, Blocks.AIR.defaultBlockState(), us.getBlock());
             }
-        }
-    }
-
-    // що вже перетворено на землю (позиція, серверний тік): трава не відростає перші 5 хвилин
-    private static final long[] SC_POS = new long[30000];
-    private static final long[] SC_T = new long[30000];
-    private static int scN;
-    private static int scNext;
-    private static int scHeal;
-    private static final long REGROW = 6000L;
-
-        /** Суцільне коло темного ґрунту (coarse dirt) під самою воронкою: без шахматного розсіювання. */
-    private static void coreServer(ServerLevel sl, double cx, double cz, float r) {
-        if (sl == null) return;
-        int ir = (int) Math.ceil(r);
-        int x0 = Mth.floor(cx);
-        int z0 = Mth.floor(cz);
-        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
-        for (int dx = -ir; dx <= ir; dx++) {
-            for (int dz = -ir; dz <= ir; dz++) {
-                if (dx * dx + dz * dz > r * r) continue;
-                int x = x0 + dx;
-                int z = z0 + dz;
-                m.set(x, 64, z);
-                if (!sl.hasChunkAt(m)) continue;
-                int y = sl.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z) - 1;
-                m.set(x, y, z);
-                BlockState st = sl.getBlockState(m);
-                if (st.is(Blocks.GRASS_BLOCK) || st.is(Blocks.DIRT) || st.is(Blocks.PODZOL) || st.is(Blocks.MYCELIUM)) {
-                    sl.setBlock(m, Blocks.COARSE_DIRT.defaultBlockState(), 18);
-                }
-            }
-        }
-    }
-
-    private static void scourServer(ServerLevel sl, double cx, double cz, float rs, int samples) {
-        if (sl == null) return;
-        long now = sl.getGameTime();
-        for (int s = 0; s < samples; s++) {
-            double a = Math.random() * 6.2831853;
-            double r = Math.sqrt(Math.random()) * rs;
-            int bx = Mth.floor(cx + Math.cos(a) * r);
-            int bz = Mth.floor(cz + Math.sin(a) * r);
-            BlockPos probe = new BlockPos(bx, 64, bz);
-            if (!sl.hasChunkAt(probe)) continue;
-            int by = sl.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz) - 1;
-            if (by <= sl.getMinBuildHeight()) continue;
-            BlockPos pos = new BlockPos(bx, by, bz);
-            BlockState st = sl.getBlockState(pos);
-            if (st.is(Blocks.GRASS_BLOCK) || st.is(Blocks.PODZOL) || st.is(Blocks.MYCELIUM)) {
-                sl.setBlock(pos, Blocks.DIRT.defaultBlockState(), 18);
-                SC_POS[scNext] = pos.asLong();
-                SC_T[scNext] = now;
-                scNext = (scNext + 1) % SC_POS.length;
-                if (scN < SC_POS.length) scN++;
-                dirtDone++;
-            }
-            BlockPos up = pos.above();
-            BlockState us = sl.getBlockState(up);
-            if (!us.isAir() && BlockWind.isSoft(BlockWind.threshold(us))) {
-                sl.setBlock(up, Blocks.AIR.defaultBlockState(), 18);
-            }
-        }
-    }
-
-    /** Звичайна трава швидко відростає на землі поруч із травою; поки слід свіжий, повертаємо землю. */
-    private static void healServer(ServerLevel sl) {
-        if (sl == null || scN == 0) return;
-        long now = sl.getGameTime();
-        for (int k = 0; k < 40; k++) {
-            if (scHeal >= scN) scHeal = 0;
-            BlockPos pos = BlockPos.of(SC_POS[scHeal]);
-            if (now - SC_T[scHeal] < REGROW && sl.hasChunkAt(pos) && sl.getBlockState(pos).is(Blocks.GRASS_BLOCK)) {
-                sl.setBlock(pos, Blocks.DIRT.defaultBlockState(), 18);
-            }
-            scHeal++;
         }
     }
 
@@ -520,7 +448,12 @@ public final class TornadoEffects {
         }
         if (now % 2L != 0L) return;
         MinecraftServer server = mc.getSingleplayerServer();
-        if (server == null) return;
+        if (server == null) {
+            if (ClientNet.serverHasMod) {
+                ClientNet.queuePull(c.id, now, cx, cz, rc, reach, (float) Math.max(0.4, Math.min(1.6, c.torMph(time) / 120.0)), pl.getY());
+            }
+            return;
+        }
         final double fcx = cx;
         final double fcz = cz;
         final float fr = rc;
@@ -590,7 +523,6 @@ public final class TornadoEffects {
         level.levelEvent(2001, pos, Block.getId(st));
     }
 
-    private static int dirtDone;
     private static int removedDone;
 
     /**
@@ -607,20 +539,13 @@ public final class TornadoEffects {
                 if (sl == null || !sl.hasChunkAt(p)) return;
                 if (sl.getBlockState(p).getBlock() != expected) return;
                 sl.setBlock(p, state, 18);
-                if (state.isAir()) dropDependents(sl, p);
+                if (state.isAir()) ServerDamage.dropDependents(sl, p);
             });
         }
-        level.setBlock(pos, state, 18);
-    }
-
-    /** Те, що трималося на зірваному блоці (смолоскипи, таблички, кнопки, рослини), теж падає. */
-    private static void dropDependents(ServerLevel sl, BlockPos p) {
-        for (int k = 0; k < 6; k++) {
-            BlockPos np = p.offset(DX[k], DY[k], DZ[k]);
-            BlockState n = sl.getBlockState(np);
-            if (n.isAir()) continue;
-            if (!n.canSurvive(sl, np)) sl.setBlock(np, Blocks.AIR.defaultBlockState(), 18);
+        else if (ClientNet.serverHasMod && state.isAir()) {
+            ClientNet.queueBlock(pos, expected);
         }
+        level.setBlock(pos, state, 18);
     }
 
     private static void record(BlockPos pos, Block orig, boolean dirt) {
