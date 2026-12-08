@@ -71,7 +71,7 @@ final class SquallRenderer {
         float nB = CloudRenderer.noise3(u * 0.022f + off, 5.1f, time * 0.0010f, 121);
         float wl = w * (0.35f + 0.65f * tp);
         float wb = wl * 1.7f;   // позаду стовпів дощу хмара тягнеться ще далі, а не обривається одразу
-        float gr = 0.30f + 0.70f * c.grow(time);   // хмара росте й товщає, а не просто проявляється
+        float gr = 0.10f + 0.90f * c.grow(time);   // хмара росте й товщає, а не просто проявляється
         float bow = c.bow(u, lh);
 
         for (int i = 0; i < M; i++) {
@@ -125,7 +125,7 @@ final class SquallRenderer {
         List<Storms.Cell> list = new ArrayList<>();
         for (int i = 0; i < Storms.activeSize(); i++) {
             Storms.Cell c = Storms.active(i);
-            if (c.sq && c.amp(time) > 0.01f) list.add(c);
+            if (c.sq && c.vis(time) > 0.01f) list.add(c);
         }
         if (list.isEmpty()) {
             if (!SLOTS.isEmpty()) clear();
@@ -168,7 +168,7 @@ final class SquallRenderer {
             }
             if (!slot.has) continue;
             maxFlash = Math.max(maxFlash, c.flash);
-            maxAmp = Math.max(maxAmp, c.amp(time));
+            maxAmp = Math.max(maxAmp, c.vis(time));
 
             float bx = (float) (c.cx + ox - cam.x);
             float by = (float) (cloudBase - c.drop() - cam.y);
@@ -196,7 +196,7 @@ final class SquallRenderer {
         }
         float glow = 1.0f + 1.0f * maxFlash;
         RenderSystem.setShaderColor(Math.min(1.7f, sr * glow), Math.min(1.7f, sg * glow),
-                Math.min(1.7f, sb * glow), Mth.clamp(maxAmp * 1.8f, 0.0f, 1.0f));
+                Math.min(1.7f, sb * glow), Mth.clamp(maxAmp, 0.0f, 1.0f));
         buffer.bind();
         buffer.upload(mesh);
         buffer.drawWithShader(mv, proj, RenderSystem.getShader());

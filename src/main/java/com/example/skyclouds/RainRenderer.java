@@ -26,6 +26,7 @@ final class RainRenderer {
     private static final float FALL_H = 40.0f; // висота зони падіння над землею
     private static final float SPEED = 1.1f;   // швидкість падіння, блоків за тік
     private static final float LEN = 1.7f;     // довжина смужки
+    private static final float SPLASH_LEN = 7.0f;  // довжина бризок у "висоті падіння" (~6 тіків)
     private static final int NODE = 4;         // крок сітки інтенсивності
 
     private static final float[] GRID_BIG = new float[((2 * (RADIUS + 8)) / NODE + 5) * ((2 * (RADIUS + 8)) / NODE + 5)];
@@ -102,6 +103,33 @@ final class RainRenderer {
             float perpX = -dz * inv;
             float perpZ = dx * inv;
 
+            // бризки: коли крапля влучає в землю, навколо розлітаються дрібні краплини
+            if (dist < 16.0f) {
+                float g = (f - (FALL_H - len) + FALL_H) % FALL_H;
+                float age = g / SPLASH_LEN;
+                if (age < 1.0f && rnd((int) CPX[i], (int) CPZ[i], 7) < 0.7f) {
+                    float sa = (int) ((150.0f + 60.0f * heavy) * (1.0f - age) * (0.5f + 0.5f * inten));
+                    int sc = ((int) sa << 24) | (215 << 16) | (228 << 8) | 245;
+                    float rr = 0.06f + 0.32f * (float) Math.sqrt(age);
+                    float up = 0.42f * 4.0f * age * (1.0f - age);
+                    float sw = 0.028f / dist;
+                    float spx = -(CPZ[i] - camZ) * sw;
+                    float spz = (CPX[i] - camX) * sw;
+                    float sy = yBottom + 0.03f + up - camY;
+                    for (int q = 0; q < 5; q++) {
+                        float an = q * 1.2566f + CPH[i] * 6.28f;
+                        float ox = (float) Math.cos(an) * rr;
+                        float oz = (float) Math.sin(an) * rr;
+                        float cx2 = CPX[i] - camX + ox;
+                        float cz2 = CPZ[i] - camZ + oz;
+                        bb.addVertex(cx2 - spx, sy, cz2 - spz).setColor(sc);
+                        bb.addVertex(cx2 + spx, sy, cz2 + spz).setColor(sc);
+                        bb.addVertex(cx2 + spx, sy + 0.09f, cz2 + spz).setColor(sc);
+                        bb.addVertex(cx2 - spx, sy + 0.09f, cz2 - spz).setColor(sc);
+                        quads++;
+                    }
+                }
+            }
             int alpha = (int) ((170.0f + 70.0f * heavy) * (0.5f + 0.5f * inten));
             int cBottom = (alpha << 24) | (200 << 16) | (215 << 8) | 235;
             int cTop = ((alpha / 3) << 24) | (200 << 16) | (215 << 8) | 235;

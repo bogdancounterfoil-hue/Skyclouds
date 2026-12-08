@@ -24,7 +24,7 @@ import net.neoforged.neoforge.client.event.ViewportEvent;
  */
 @EventBusSubscriber(modid = SkyCloudsMod.MOD_ID, value = Dist.CLIENT)
 public final class StormFog {
-    private static final float TARGET_FAR = 17.0f;   // дальність видимості в повну зливу, блоків
+    private static final float TARGET_FAR = 20.0f;   // дальність видимості в повну зливу, блоків
     private static float factor;
     private static float brown;
 
@@ -94,7 +94,10 @@ public final class StormFog {
 
     private static void sv(BufferBuilder bb, float lat, float lon) {
         float c = (float) Math.cos(lat);
-        bb.addVertex(c * (float) Math.cos(lon), (float) Math.sin(lat), c * (float) Math.sin(lon)).setColor(0xFFFFFFFF);
+        float up = Math.max(0.0f, (float) Math.sin(lat));
+        int v = Mth.clamp((int) (255.0f * (1.0f - 0.30f * up * (2.0f - up))), 0, 255);
+        bb.addVertex(c * (float) Math.cos(lon), (float) Math.sin(lat), c * (float) Math.sin(lon))
+                .setColor((255 << 24) | (v << 16) | (v << 8) | v);
     }
 
     static void reset() {
@@ -113,12 +116,12 @@ public final class StormFog {
         float t = Mth.clamp(factor * 1.5f, 0.0f, 1.0f);
         float avg = (event.getRed() + event.getGreen() + event.getBlue()) / 3.0f;
         float lum = Mth.clamp(avg / 0.7f, 0.2f, 1.0f);
-        float gray = 0.26f * lum;
+        float gray = 0.33f * lum;
         float b = Mth.clamp(brown * 1.3f, 0.0f, 1.0f);
         // біля торнадо серпанок коричневий від пилюки
-        float tr = Mth.lerp(b, gray, 0.46f * lum);
-        float tg = Mth.lerp(b, gray * 1.02f, 0.37f * lum);
-        float tb = Mth.lerp(b, gray * 1.10f, 0.27f * lum);
+        float tr = Mth.lerp(b, gray * 0.92f, 0.46f * lum);
+        float tg = Mth.lerp(b, gray * 1.0f, 0.37f * lum);
+        float tb = Mth.lerp(b, gray * 1.16f, 0.27f * lum);
         event.setRed(Mth.lerp(t, event.getRed(), tr));
         event.setGreen(Mth.lerp(t, event.getGreen(), tg));
         event.setBlue(Mth.lerp(t, event.getBlue(), tb));
@@ -136,9 +139,13 @@ public final class StormFog {
         float far = event.getFarPlaneDistance();
         float target = TARGET_FAR - 8.0f * Mth.clamp(brown, 0.0f, 1.0f);   // у пилюці торнадо видно ще менше
         if (far <= target) return;
-        float nf = far + (target - far) * factor;
+        // туман "дихає": хвилі зливи роблять видимість то трохи більшою, то меншою
+        long gt = Minecraft.getInstance().level.getGameTime();
+        float wave = 1.0f + 0.14f * (float) (Math.sin(gt * 0.021) * Math.sin(gt * 0.0093 + 1.7));
+        float nf = far + (target * wave - far) * factor;
         event.setFarPlaneDistance(nf);
-        event.setNearPlaneDistance(Math.min(event.getNearPlaneDistance(), nf * 0.1f));
+        // біля очей повітря чисте, густішає з відстанню: немає відчуття скляної кулі навколо
+        event.setNearPlaneDistance(Math.min(event.getNearPlaneDistance(), nf * 0.02f));
         // без cancel NeoForge ігнорує змінені значення туману
         event.setCanceled(true);
     }

@@ -98,15 +98,22 @@ public final class Storms {
             Cell c = active(i);
             if (!c.tor || c.rot(time) < 0.15f) continue;
             float a = c.torAge(time);
-            float w = smooth01((a - 500.0f) / 600.0f)
-                    * (1.0f - smooth01((a - (Cell.FUN_START + Cell.DESCENT * 0.5f)) / 500.0f));
+            // град іде від початку обертання й до кінця торнадо, разом із дощем
+            float end = Cell.FUN_START + Cell.DESCENT
+                    + (c.torForced ? Cell.GROW + Cell.HOLD : (c.torReach < 0.999f ? 250.0f : c.torLife));
+            float w = smooth01((a - 500.0f) / 600.0f) * (1.0f - smooth01((a - end + 200.0f) / 700.0f));
             if (w <= 0.01f) continue;
             float cr = Math.max(40.0f, c.coreRadius(time));
             float dx = xs - c.coreX(time);
             float dz = zs - c.coreZ(time);
             float d = (float) Math.sqrt(dx * dx + dz * dz) / cr;
             float in = 1.0f - smooth01((d - 0.75f) / 0.55f);
-            best = Math.max(best, w * in * smooth01(c.amp(time) / 0.4f));
+            // навколо самого торнадо теж град (воно скраю ядра)
+            float tx = xs - c.torX(time);
+            float tz = zs - c.torZ(time);
+            float treach = 150.0f + c.torBaseRadius(time) * 10.0f;
+            float tin = 1.0f - smooth01((float) Math.sqrt(tx * tx + tz * tz) / treach);
+            best = Math.max(best, w * Math.max(in, tin) * smooth01(c.amp(time) / 0.4f));
         }
         return best;
     }
@@ -214,7 +221,11 @@ public final class Storms {
             float age = time - start;
             if (age <= 0.0f || age >= total()) return 0.0f;
 
-            float grow = smooth01(age / form);
+            return smooth01(age / form) * life(time);
+        }
+
+        private float life(float time) {
+            float age = time - start;
             float life = 1.0f - smooth01((age - form - hold) / die);
             if (killAt >= 0.0f) {
                 life *= 1.0f - smooth01((time - killAt) / KILL_FADE);
@@ -222,7 +233,14 @@ public final class Storms {
             if (natural) {
                 life *= naturalFactor(time);
             }
-            return grow * life;
+            return life;
+        }
+
+        /** Видимість хмари 0..1: з'являється одразу (маленькою) і лише гасне наприкінці життя, без прозорого "проявлення". */
+        float vis(float time) {
+            float age = time - start;
+            if (age <= 0.0f || age >= total()) return 0.0f;
+            return smooth01(age / 120.0f) * life(time);
         }
 
         // ---------------------------------------------------------------- торнадо
@@ -367,11 +385,11 @@ public final class Storms {
         float sqV;                              // вздовж руху, 0 у центрі смуги, + це фронт
 
         float lineHalf(float time) {
-            return radius * (0.30f + 0.70f * grow(time));
+            return radius * (0.08f + 0.92f * grow(time));
         }
 
         float lineDepth(float time) {
-            return SQ_DEPTH * (0.6f + 0.4f * grow(time));
+            return SQ_DEPTH * (0.3f + 0.7f * grow(time));
         }
 
         /** Фронт злегка випнутий уперед посередині, як дуга. */
@@ -485,7 +503,8 @@ public final class Storms {
 
         /** Поточний радіус: у процесі формування шторм росте в ширину. */
         float curRadius(float time) {
-            return radius * (0.35f + 0.65f * grow(time));
+            // суперкомірка й шквал починають малою хмарою й ростуть; решта як було
+            return radius * ((sup || sq) ? 0.08f + 0.92f * grow(time) : 0.35f + 0.65f * grow(time));
         }
 
         /** Центр зони дощу. У суперкомірки він зміщений убік від центру. */
@@ -503,7 +522,7 @@ public final class Storms {
 
         /** На скільки блоків низ цієї хмари нижче за звичайні хмари. */
         float drop() {
-            return sup ? 34.0f : (sq ? 14.0f : 0.0f);
+            return sup ? 62.0f : (sq ? 34.0f : 0.0f);
         }
 
         /** Сила дощу цієї клітини: у суперкомірки тільки в зоні опадів, у решти як інтенсивність. */
@@ -516,9 +535,21 @@ public final class Storms {
             float dz = zs - coreZ(time);
             float rr = coreRadius(time);
             float d2 = dx * dx + dz * dz;
-            if (d2 >= rr * rr * 2.25f) return 0.0f;
-            float wob = 1.0f + 0.15f * (float) Math.sin(3.0f * (float) Math.atan2(dz, dx) + ph2);
-            return (1.0f - smooth01(Mth.sqrt(d2) / (rr * wob))) * amp;
+            float base = 0.0f;
+            if (d2 < rr * rr * 2.25f) {
+                float wob = 1.0f + 0.15f * (float) Math.sin(3.0f * (float) Math.atan2(dz, dx) + ph2);
+                base = (1.0f - smooth01(Mth.sqrt(d2) / (rr * wob))) * amp;
+            }
+            if (tor && rot(time) > 0.2f) {
+                // навколо торнадо та його пилової завіси теж іде дощ, інакше там суха діра
+                float tx = xs - torX(time);
+                float tz = zs - torZ(time);
+                float reach = 150.0f + torBaseRadius(time) * 10.0f;
+                float near = (1.0f - smooth01(Mth.sqrt(tx * tx + tz * tz) / reach)) * amp
+                        * smooth01((rot(time) - 0.2f) / 0.5f);
+                base = Math.max(base, near);
+            }
+            return base;
         }
 
         /** Інтенсивність цієї клітини 0..1 у точці простору хмар. */
@@ -609,7 +640,7 @@ public final class Storms {
         c.torForced = true;
         c.torEF = Mth.clamp(ef, 0, 5);
         c.torReach = 1.0f;
-        c.torBegin = c.form * 0.40f;
+        c.torBegin = c.form * 0.45f;
         lastSeen = -1.0f;
         SUMMONED.add(c);
         dirty = true;

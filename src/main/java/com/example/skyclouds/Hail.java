@@ -53,6 +53,38 @@ final class Hail {
         return (h & 0xFFFFFF) / (float) 0xFFFFFF;
     }
 
+    private static final float FALL_T = FALL / SPEED;   // тіків падіння
+    private static final float LIE_T = 55.0f;            // тіків лежить на землі
+    private static final float CYCLE = FALL_T + LIE_T;
+    private static final float[] SHADE = {1.0f, 0.55f, 0.82f, 0.68f};   // верх, низ, бічні грані
+
+    private static void cube(BufferBuilder bb, float x, float y, float z, float h, int r, int g, int b, int a) {
+        int top = col(r, g, b, a, 1.0f);
+        int bot = col(r, g, b, a, 0.5f);
+        int s1 = col(r, g, b, a, 0.82f);
+        int s2 = col(r, g, b, a, 0.66f);
+        float x0 = x - h, x1 = x + h, y0 = y - h, y1 = y + h, z0 = z - h, z1 = z + h;
+        quad(bb, x0, y1, z0, x1, y1, z0, x1, y1, z1, x0, y1, z1, top);
+        quad(bb, x0, y0, z1, x1, y0, z1, x1, y0, z0, x0, y0, z0, bot);
+        quad(bb, x0, y0, z0, x1, y0, z0, x1, y1, z0, x0, y1, z0, s1);
+        quad(bb, x1, y0, z1, x0, y0, z1, x0, y1, z1, x1, y1, z1, s1);
+        quad(bb, x0, y0, z1, x0, y0, z0, x0, y1, z0, x0, y1, z1, s2);
+        quad(bb, x1, y0, z0, x1, y0, z1, x1, y1, z1, x1, y1, z0, s2);
+    }
+
+    private static int col(int r, int g, int b, int a, float m) {
+        return (a << 24) | ((int) (r * m) << 16) | ((int) (g * m) << 8) | (int) (b * m);
+    }
+
+    private static void quad(BufferBuilder bb, float ax, float ay, float az, float bx, float by, float bz,
+                             float cx, float cy, float cz, float dx, float dy, float dz, int c) {
+        bb.addVertex(ax, ay, az).setColor(c);
+        bb.addVertex(bx, by, bz).setColor(c);
+        bb.addVertex(cx, cy, cz).setColor(c);
+        bb.addVertex(dx, dy, dz).setColor(c);
+    }
+
+    /** Град: дрібні сині кубики падають, трохи лежать на землі й зникають. */
     static void render(ClientLevel lv, Vec3 cam, double windX, double windZ, float time,
                        Matrix4f mv, Matrix4f proj) {
         float inten = Storms.hailAt((float) (cam.x - windX), (float) (cam.z - windZ), time);
@@ -60,12 +92,11 @@ final class Hail {
         if (inten <= 0.02f) return;
         BlockPos cp = BlockPos.containing(cam.x, cam.y, cam.z);
         if (!lv.canSeeSky(cp)) return;
-        float ground = lv.getHeight(Heightmap.Types.MOTION_BLOCKING, cp.getX(), cp.getZ());
         int n = (int) (MAXN * inten);
         double wx = Wind.localX();
         double wz = Wind.localZ();
         double wsp = Math.sqrt(wx * wx + wz * wz);
-        float tilt = (float) Math.min(1.6, wsp * 7.0 + 0.12);
+        float tilt = (float) Math.min(1.2, wsp * 5.0 + 0.08);
         float dirX = wsp > 1.0e-6 ? (float) (wx / wsp) : 0.0f;
         float dirZ = wsp > 1.0e-6 ? (float) (wz / wsp) : 0.0f;
 
@@ -75,44 +106,47 @@ final class Hail {
         float camZ = (float) cam.z;
         float span = 2.0f * RANGE;
         for (int i = 0; i < n; i++) {
-            float hx = rnd(i, 1) * span;
-            float hz = rnd(i, 2) * span;
-            // світові крапки, що обгортаються навколо гравця: не їздять разом із ним
+            float tt = rnd(i, 3) * CYCLE + time;
+            int cyc = (int) Math.floor(tt / CYCLE);
+            float ph = tt - cyc * CYCLE;
+            int salt = 1 + (cyc & 1023) * 7;
+            float hx = rnd(i, salt) * span;
+            float hz = rnd(i, salt + 1) * span;
+            // світові точки, що обгортаються навколо гравця: не їздять разом із ним
             float lx = ((hx - camX) % span + span) % span - RANGE;
             float lz = ((hz - camZ) % span + span) % span - RANGE;
-            float f = (rnd(i, 3) * FALL + time * SPEED) % FALL;
-            float h = FALL - f;                       // висота над землею
+            float h;
+            int alpha = 255;
+            if (ph < FALL_T) {
+                h = FALL * (1.0f - ph / FALL_T);
+            } else {
+                h = 0.0f;
+                float lie = ph - FALL_T;
+                alpha = (int) (255.0f * (1.0f - Storms.smooth01((lie - (LIE_T - 18.0f)) / 18.0f)));
+                if (alpha <= 4) continue;
+            }
             float dx = lx - dirX * tilt * h;
             float dz = lz - dirZ * tilt * h;
-            float dist = Mth.sqrt(dx * dx + dz * dz);
-            if (dist < 1.5f) continue;
-            float sz = 0.10f + 0.07f * rnd(i, 4);
-            float inv = sz / dist;
-            float px = -dz * inv;
-            float pz = dx * inv;
-            float y = ground + h - (float) cam.y;
-            float len = 0.45f + 0.2f * rnd(i, 5);
-            int g = 225 + (int) (rnd(i, 6) * 30.0f);
-            int top = ((int) (150.0f * inten) << 24) | (g << 16) | (g << 8) | 255;
-            int bot = ((int) (235.0f * inten) << 24) | (g << 16) | (g << 8) | 255;
-            float sx = -dirX * tilt * len;
-            float sz2 = -dirZ * tilt * len;
-            bb.addVertex(dx - px, y, dz - pz).setColor(bot);
-            bb.addVertex(dx + px, y, dz + pz).setColor(bot);
-            bb.addVertex(dx + px + sx, y + len, dz + pz + sz2).setColor(top);
-            bb.addVertex(dx - px + sx, y + len, dz - pz + sz2).setColor(top);
-            quads++;
+            if (dx * dx + dz * dz < 2.0f) continue;
+            int gx = Mth.floor(camX + dx);
+            int gz = Mth.floor(camZ + dz);
+            if (!lv.hasChunkAt(new BlockPos(gx, 64, gz))) continue;
+            float ground = lv.getHeight(Heightmap.Types.MOTION_BLOCKING, gx, gz);
+            float half = 0.055f + 0.03f * rnd(i, 4);
+            float y = ground + h + half - (float) cam.y;
+            int g = 175 + (int) (rnd(i, 6) * 40.0f);
+            cube(bb, dx, y, dz, half, g - 45, g - 5, 255, alpha);
+            quads += 6;
         }
         if (quads == 0) return;
         MeshData mesh = bb.build();
         if (mesh == null) return;
         if (buffer == null) buffer = new VertexBuffer(VertexBuffer.Usage.DYNAMIC);
-        RenderSystem.depthMask(false);
+        RenderSystem.depthMask(true);
         buffer.bind();
         buffer.upload(mesh);
         buffer.drawWithShader(mv, proj, RenderSystem.getShader());
         VertexBuffer.unbind();
-        RenderSystem.depthMask(true);
     }
 
     @SubscribeEvent

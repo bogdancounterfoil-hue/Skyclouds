@@ -117,7 +117,7 @@ final class SupercellRenderer {
 
     /** Висота башти для даного моменту (росте під час формування). */
     static float towerHeight(Storms.Cell c, float time) {
-        return TOWER * (0.25f + 0.75f * c.grow(time));
+        return TOWER * (0.10f + 0.90f * c.grow(time));
     }
 
     /**
@@ -157,7 +157,7 @@ final class SupercellRenderer {
         List<Storms.Cell> list = new ArrayList<>();
         for (int i = 0; i < Storms.activeSize(); i++) {
             Storms.Cell c = Storms.active(i);
-            if (c.sup && c.amp(time) > 0.01f) list.add(c);
+            if (c.sup && c.vis(time) > 0.01f) list.add(c);
         }
         if (list.isEmpty()) {
             if (!SLOTS.isEmpty()) clear();
@@ -208,7 +208,7 @@ final class SupercellRenderer {
             // спалах блискавки підсвічує саму суперкомірку
             float glow = 1.0f + 1.0f * c.flash;
             RenderSystem.setShaderColor(Math.min(1.7f, shadeR * glow), Math.min(1.7f, shadeG * glow),
-                    Math.min(1.7f, shadeB * glow), Math.min(1.0f, amp * 4.0f));
+                    Math.min(1.7f, shadeB * glow), Math.min(1.0f, c.vis(time)));
             Matrix4f mv = new Matrix4f(modelView);
             mv.scale(k, k, k);
             mv.translate((float) dx, (float) (cloudBase - c.drop() - cam.y), (float) dz);

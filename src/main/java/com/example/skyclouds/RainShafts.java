@@ -70,8 +70,8 @@ final class RainShafts {
         for (int i = 0; i < Storms.activeSize(); i++) {
             Storms.Cell c = Storms.active(i);
             float amp = c.amp(time);
-            if (amp <= 0.25f) continue;
-            float strength = Mth.clamp((amp - 0.2f) / 0.4f, 0.0f, 1.0f) * outside;
+            if (amp <= 0.06f) continue;
+            float strength = Mth.clamp((amp - 0.05f) / 0.25f, 0.0f, 1.0f) * outside;
             if (c.tor) {
                 // коли торнадо сформувалось, стовпи дощу зникають, лишається звичайний дощ
                 strength *= 1.0f - Storms.smooth01((c.prog(time) - 0.35f) / 0.4f);
@@ -99,7 +99,7 @@ final class RainShafts {
 
     /** Стовп дощу поступово спускається від хмари до землі й густішає; кожен має свій момент. */
     private static float descent(float amp, float stagger) {
-        return Storms.smooth01((amp - 0.22f - 0.18f * stagger) / 0.32f);
+        return Storms.smooth01((amp - 0.10f - 0.20f * stagger) / 0.40f);
     }
 
     private static float groundFor(float cameraY, int groundY, float dist) {
