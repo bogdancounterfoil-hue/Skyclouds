@@ -15,7 +15,6 @@ import java.util.Locale;
 /**
  * /vortex summon storm [small|medium|large]   призвати шторм над гравцем
  * /vortex summon supercell                   суперкомірка: об'ємна грозова хмара зі стовпами дощу й блискавками
- * /vortex summon cyclone                    циклон: око, спіральні смуги дощу, сильний вітер
  * /vortex aim <нік | x z>                    спрямувати прикликані шторми до гравця чи координат
  * /vortex kill                                розсіяти всі шторми
  * /vortex wind [auto|швидкість]               показати чи задати вітер (блоків за секунду)
@@ -41,7 +40,6 @@ public final class VortexCommand {
                                         .then(Commands.literal("large")
                                                 .executes(ctx -> summonStorm(Storms.Size.LARGE))))
                                 .then(Commands.literal("supercell").executes(ctx -> summonSupercell()))
-                                .then(Commands.literal("cyclone").executes(ctx -> summonCyclone()))
                                 .then(Commands.literal("squall")
                                         .executes(ctx -> summonSquall(2))
                                         .then(Commands.literal("1").executes(ctx -> summonSquall(1)))
@@ -77,23 +75,6 @@ public final class VortexCommand {
         if (player != null) {
             player.displayClientMessage(Component.literal(text), false);
         }
-    }
-
-    private static int summonCyclone() {
-        Minecraft mc = Minecraft.getInstance();
-        LocalPlayer player = mc.player;
-        if (player == null || mc.level == null) return 0;
-        long gameTime = mc.level.getGameTime();
-        // центр попереду, метрів за 2500: щоб око було видно здалека, а вітер ще не накрив
-        double yaw = Math.toRadians(player.getYRot());
-        double sx = player.getX() - Math.sin(yaw) * 2500.0;
-        double sz = player.getZ() + Math.cos(yaw) * 2500.0;
-        if (!ClientNet.request(8, 0, sx, sz, 0.0, 0.0, 0.0)) {
-            Storms.summonCyclone(sx, sz, Wind.x(0.0f), Wind.z(0.0f), gameTime, -1, 0.0f);
-        }
-        say("Циклон починає формуватися попереду, десь за 2500 блоків: спершу мала біла хмара, що обертається, "
-                + "потім хмари темніють, іде дощ, а вітер росте. Щоб він дійшов до вас: /vortex aim <нік> або /vortex aim <x> <z>");
-        return 1;
     }
 
     private static int aimPlayer(String name) {

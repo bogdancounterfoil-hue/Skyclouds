@@ -1062,7 +1062,8 @@ public final class Storms {
         for (int i = 0; i < ACTIVE.size(); i++) {
             Cell c = ACTIVE.get(i);
             if (c.sq) {
-                float rv = c.sqRainAt(xs, zs, time) * 2.2f;
+                float rv = Math.max(c.sqRainAt(xs, zs, time) * 2.2f,
+                        c.stage >= 2 ? c.sqAt(xs, zs, time) * 1.6f : 0.0f);
                 if (rv > best) best = Math.min(1.0f, rv);
                 continue;
             }
@@ -1079,6 +1080,15 @@ public final class Storms {
             float reach = c.coreRadius(time) * 1.3f;
             float d = Mth.sqrt(dx * dx + dz * dz);
             float v = (1.0f - smooth01(d / reach)) * smooth01((amp - 0.3f) / 0.4f);
+            // густий туман на всю площу суперкомірки, як під дощовими стовпами
+            if (c.sup) {
+                float ax = xs - c.cx;
+                float az = zs - c.cz;
+                float R = c.curRadius(time) * 0.95f;
+                float da = Mth.sqrt(ax * ax + az * az);
+                float area = (1.0f - smooth01(da / R)) * smooth01((amp - 0.3f) / 0.4f);
+                v = Math.max(v, Math.min(1.0f, area * 1.5f));
+            }
             if (v > best) best = v;
         }
         return best;

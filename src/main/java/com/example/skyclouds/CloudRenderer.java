@@ -417,7 +417,7 @@ public final class CloudRenderer {
                         // рвані верхівки: дрібний шум розбиває гладку поверхню ("мильність")
                         if (cell <= 4) {
                             float rag = noise3((x * 0.8480f - z * 0.5299f) * 0.085f, (x * 0.5299f + z * 0.8480f) * 0.085f, time * 0.0006f, 21);
-                            hf *= 0.78f + 0.44f * rag;
+                            hf *= 0.68f + 0.64f * rag;
                         } else {
                             float rag = noise3(x * 0.012f, z * 0.012f, time * 0.0003f, 22);
                             hf *= 0.75f + 0.5f * rag;
@@ -426,8 +426,8 @@ public final class CloudRenderer {
                         float m = noise3(x * 0.007f, z * 0.007f, time * 0.00015f, 13);
                         float mood = Mth.clamp((m - 0.5f) * 1.8f + 0.5f, 0.0f, 1.0f);
                         float thick = Mth.clamp(hf / MAX_H, 0.0f, 1.0f);
-                        dk = (1.0f - 0.12f * mood) * (1.0f - 0.20f * s) * (0.90f + 0.18f * puff);
-                        bs = (0.93f - 0.32f * thick) * (1.0f - 0.30f * mood) * (1.0f - 0.35f * s);
+                        dk = (1.0f - 0.14f * mood) * (1.0f - 0.34f * s) * (0.86f + 0.26f * puff);
+                        bs = (0.93f - 0.38f * thick) * (1.0f - 0.34f * mood) * (1.0f - 0.46f * s);
                     }
                     hgt[idx] = hf;
                     dark[idx] = dk;
@@ -555,7 +555,7 @@ public final class CloudRenderer {
     static int color(float shade, float alpha) {
         int a = Mth.clamp((int) (alpha * 255.0f), 0, 255);
         int rg = Mth.clamp((int) (shade * 255.0f), 0, 255);
-        int bl = Mth.clamp((int) ((shade + (1.0f - shade) * 0.18f) * 255.0f), 0, 255);
+        int bl = Mth.clamp((int) ((shade + (1.0f - shade) * 0.07f) * 255.0f), 0, 255);
         return (a << 24) | (rg << 16) | (rg << 8) | bl;
     }
 

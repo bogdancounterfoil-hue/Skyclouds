@@ -151,10 +151,10 @@ final class TornadoRenderer {
                     float pt = tp(rot, th, tooth);                          // зубці проступають по черзі, а не всі разом
                     float ang = jj * (Mth.TWO_PI / m) + spin * 1.3f;
                     // повільний підйом і різкий спад: зубці нахилені, як у пилки, у бік обертання
-                    float edge = rd * (0.30f + 0.70f * pt) * (0.50f + 0.50f * u) * (0.80f + 0.35f * th)
+                    float edge = rd * (0.30f + 0.70f * pt) * (0.74f + 0.26f * u) * (0.82f + 0.30f * th)
                             * (1.0f + 0.05f * (float) Math.sin(jj * 1.7f + time * 0.02f));
                     float r = edge * fr[f];
-                    float lead = 0.30f * u * fr[f];                         // нахил зубця
+                    float lead = 0.18f * u * fr[f];                         // нахил зубця
                     float a2 = ang + lead;
                     int idx = f * cols + j;
                     px[idx] = fx + r * (float) Math.cos(a2);
@@ -163,7 +163,7 @@ final class TornadoRenderer {
                     // темніше в центрі, світліше й прозоріше до рваного краю; сіро-синій відтінок, як у хмари
                     // колір воронки: світло-сірий, трохи темніший до центру
                     // колір і непрозорість як у нижньої хмари суперкомірки
-                    float tone = (0.36f + 0.10f * fr[f] + 0.04f * u * fr[f]) * (0.94f + 0.12f * th)
+                    float tone = (0.31f + 0.10f * fr[f] + 0.04f * u * fr[f]) * (0.94f + 0.12f * th)
                             + 0.02f * (float) Math.sin(ang * 5.0f + 1.7f);
                     float al = fade * pt;
                     col[idx] = argbBlue(Math.min(0.7f, tone * flash), al);
@@ -185,7 +185,7 @@ final class TornadoRenderer {
                 cy2[j] = py[e] + 1.5f * rot;
                 cz2[j] = pz[e];
                 cc2[j] = argbBlue(0.40f * (0.94f + 0.12f * th), fade * tp(rot, th, jj / PER));
-                float lead = 0.30f * u;       // кінчик зубця загнутий у бік обертання
+                float lead = 0.18f * u;       // кінчик зубця загнутий у бік обертання
                 float dx0 = px[e] - fx;
                 float dz0 = pz[e] - fz;
                 float cl = (float) Math.cos(lead);
@@ -221,10 +221,13 @@ final class TornadoRenderer {
             float[] py = new float[(RINGS + 1) * cols];
             float[] pz = new float[(RINGS + 1) * cols];
             int[] col = new int[(RINGS + 1) * cols];
+            float[] lcx = new float[RINGS + 1];
+            float[] lcz = new float[RINGS + 1];
+            float[] lrad = new float[RINGS + 1];
             for (int i = 0; i <= RINGS; i++) {
                 float t = (float) i / RINGS;
                 float tv = Math.min(1.0f, t * len / Math.max(1.0f, yb - yTip));
-                float rad = rTip + (rTop - rTip) * (float) Math.pow(tv, 3.0);
+                float rad = rTip + (rTop - rTip) * (float) Math.pow(tv, 2.4);
                 float s = (float) Math.pow(1.0f - t, 1.6);
                 // повільний плавний вигин канату
                 float vis = Math.max(1.0f, yb - yTip);
@@ -232,11 +235,14 @@ final class TornadoRenderer {
                 float cxm = fx + swayX * s + curl;
                 float czm = fz + swayZ * s + 0.45f * curl * (float) Math.cos(t * 3.0f + time * 0.002f);
                 float y = yTip + t * len;
+                lcx[i] = cxm;
+                lcz[i] = czm;
+                lrad[i] = rad;
                 for (int j = 0; j < cols; j++) {
                     int jj = j % SEG;
                     float base = jj * (Mth.TWO_PI / SEG);
                     float ang = base - time * 0.16f * (0.5f + rot) + t * 3.0f;
-                    float n = 1.0f + 0.025f * (float) Math.sin(ang * 3.0f + t * 6.0f);
+                    float n = 1.0f + 0.07f * (float) Math.sin(ang * 3.0f + t * 6.0f) + 0.05f * (float) Math.sin(ang * 5.0f - t * 11.0f + time * 0.01f);
                     int idx = i * cols + j;
                     px[idx] = cxm + (float) Math.cos(base) * rad * n;
                     pz[idx] = czm + (float) Math.sin(base) * rad * n;
@@ -250,44 +256,79 @@ final class TornadoRenderer {
                     float facing = vl > 1.0e-3f
                             ? Math.abs(((float) Math.cos(base) * vx + (float) Math.sin(base) * vz) / vl) : 1.0f;
                     float face = Storms.smooth01(facing / 0.95f);
-                    float body = Mth.lerp(face, 0.36f, 0.66f);
-                    body *= 1.0f - 0.28f * Storms.smooth01((t - 0.25f) / 0.75f);
-                    body += 0.012f * (float) Math.sin(ang * 2.0f + t * 5.0f);
-                    float tone = Mth.lerp(formed, 0.30f + 0.12f * face, body);   // сірий і на початку, не чорний
-                    float a = Mth.lerp(formed, 0.60f + 0.37f * Mth.clamp(t * 5.0f, 0.0f, 1.0f), 1.0f);
+                    // темний вугільно-сірий стовп із закрученими смугами, як на фото
+                    float streak = 0.5f + 0.5f * (float) Math.sin(ang * 6.0f + t * 16.0f)
+                            * (0.6f + 0.4f * (float) Math.sin(ang * 11.0f - t * 27.0f + 1.3f));
+                    float body = Mth.lerp(face, 0.15f, 0.36f) * (0.72f + 0.55f * streak);
+                    body *= 1.0f - 0.25f * Storms.smooth01((t - 0.25f) / 0.75f);
+                    float tone = Mth.lerp(formed, 0.30f + 0.10f * face, body);   // сірий при формуванні, темний після
+                    float edge = 0.30f + 0.70f * face;                          // м'який, рваний край силуету
+                    float a = Mth.lerp(formed, 0.60f + 0.37f * Mth.clamp(t * 5.0f, 0.0f, 1.0f),
+                            Mth.clamp(edge * (0.85f + 0.3f * streak) * Mth.clamp(t * 6.0f + 0.4f, 0.0f, 1.0f), 0.0f, 1.0f));
                     col[idx] = argb(Math.min(0.75f, tone * flash), a, 0.0f);
                 }
             }
             fadeRows(col, py, RINGS + 1, cols, clipY);
             quads += grid(bb, RINGS + 1, cols, px, py, pz, col);
+
+            // зовнішня рвана оболонка: широка, прозора, крутиться проти внутрішньої
+            if (formed > 0.05f) {
+                int sr = RINGS / 2;
+                float[] qx = new float[(sr + 1) * cols];
+                float[] qy = new float[(sr + 1) * cols];
+                float[] qz = new float[(sr + 1) * cols];
+                int[] qc = new int[(sr + 1) * cols];
+                for (int i = 0; i <= sr; i++) {
+                    int src = Math.min(RINGS, i * 2 + 1);
+                    float t = (float) src / RINGS;
+                    for (int j = 0; j < cols; j++) {
+                        int jj = j % SEG;
+                        float base = jj * (Mth.TWO_PI / SEG);
+                        float ang = base + time * 0.11f * (0.5f + rot) - t * 2.0f;
+                        float wob = 1.0f + 0.22f * (float) Math.sin(ang * 4.0f + t * 9.0f) + 0.12f * (float) Math.sin(ang * 7.0f - t * 5.0f);
+                        float rr = lrad[src] * (1.45f + 0.35f * (1.0f - t)) * wob + 1.5f;
+                        int idx = i * cols + j;
+                        qx[idx] = lcx[src] + (float) Math.cos(base) * rr;
+                        qz[idx] = lcz[src] + (float) Math.sin(base) * rr;
+                        qy[idx] = yTip + t * len;
+                        float fall = Mth.clamp(t * 5.0f, 0.0f, 1.0f) * (1.0f - 0.5f * t);
+                        float a = 0.22f * formed * fall * (0.55f + 0.45f * (float) Math.sin(ang * 3.0f + t * 8.0f));
+                        qc[idx] = argb(0.24f * flash, Math.max(0.0f, a), 0.0f);
+                    }
+                }
+                fadeRows(qc, qy, sr + 1, cols, clipY);
+                quads += grid(bb, sr + 1, cols, qx, qy, qz, qc);
+            }
         }
 
-        // ------------------------------------------------ пилова спідниця на землі
+        // ------------------------------------------------ хмара уламків і пилу на землі
         float dust = Storms.smooth01((prog - 0.5f) / 0.45f);
         if (dust > 0.02f) {
             float rbase = Math.max(c.torBaseRadius(time), 0.8f);
-            float rg = (rbase * 3.0f + 9.0f) * (0.5f + 0.5f * dust);
-            float hd = 7.0f + rbase * 1.3f;
-            int rows = 5;
+            float rg = (rbase * 4.5f + 14.0f) * (0.5f + 0.5f * dust);
+            float hd = 11.0f + rbase * 2.4f;
+            int rows = 7;
             int cols = SEG + 1;
             float[] px = new float[rows * cols];
             float[] py = new float[rows * cols];
             float[] pz = new float[rows * cols];
             int[] col = new int[rows * cols];
-            float[] hf = {0.0f, 0.25f, 0.5f, 0.75f, 1.0f};
-            float[] rf = {1.0f, 0.95f, 0.75f, 0.5f, 0.28f};
+            float[] hf = {0.0f, 0.12f, 0.28f, 0.48f, 0.68f, 0.85f, 1.0f};
+            float[] rf = {1.0f, 1.08f, 1.0f, 0.82f, 0.62f, 0.42f, 0.24f};
+            float warm = 0.05f * Storms.smooth01(c.growFrac(time) / 0.6f);
             for (int i = 0; i < rows; i++) {
                 for (int j = 0; j < cols; j++) {
                     int jj = j % SEG;
                     float base = jj * (Mth.TWO_PI / SEG);
-                    float ang = base - time * 0.11f;
-                    float n = 1.0f + 0.22f * (float) Math.sin(ang * 3.0f + i) + 0.12f * (float) Math.sin(ang * 5.0f - i * 2.0f);
+                    float ang = base - time * (0.09f + 0.03f * i);
+                    float n = 1.0f + 0.26f * (float) Math.sin(ang * 3.0f + i) + 0.15f * (float) Math.sin(ang * 5.0f - i * 2.0f)
+                            + 0.08f * (float) Math.sin(ang * 9.0f + time * 0.02f);
                     int idx = i * cols + j;
                     px[idx] = fxTip + (float) Math.cos(base) * rg * rf[i] * n;
                     pz[idx] = fzTip + (float) Math.sin(base) * rg * rf[i] * n;
-                    py[idx] = yG + hf[i] * hd;
-                    float a = 0.60f * dust * (1.0f - hf[i] * 0.85f) * (0.65f + 0.35f * (float) Math.sin(ang * 3.0f + 1.0f));
-                    col[idx] = argb(0.36f, a, 0.05f * Storms.smooth01(c.growFrac(time) / 0.6f));
+                    py[idx] = yG + hf[i] * hd * (0.85f + 0.3f * (float) Math.sin(ang * 4.0f + i * 1.3f));
+                    float a = 0.80f * dust * (1.0f - hf[i] * 0.88f) * (0.60f + 0.40f * (float) Math.sin(ang * 3.0f + 1.0f));
+                    col[idx] = argb(0.22f + 0.05f * hf[i], a, warm);
                 }
             }
             fadeRows(col, py, rows, cols, clipY);
