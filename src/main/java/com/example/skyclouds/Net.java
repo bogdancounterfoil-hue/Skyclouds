@@ -36,7 +36,7 @@ public final class Net {
         }
     }
 
-    /** Створено шторм. kind: 0 шторм, 1 суперкомірка, 2 торнадо, 3 шквал. */
+    /** Створено шторм. kind: 0 шторм, 1 суперкомірка, 2 торнадо, 3 шквал, 4 циклон. */
     public record SummonPayload(byte kind, int param, int id, double wx, double wz, double ax, double az,
                                 float ph1, float ph2, long tick) implements CustomPacketPayload {
         public static final Type<SummonPayload> TYPE = new Type<>(loc("summon"));
@@ -89,7 +89,36 @@ public final class Net {
         }
     }
 
-    /** Клієнт просить виконати команду. kind: 0..3 як у SummonPayload, 4 kill, 5 wind <speed>, 6 wind auto. */
+    /** Шторми спрямовано до точки світу. */
+    public record AimPayload(long tick, double x, double z) implements CustomPacketPayload {
+        public static final Type<AimPayload> TYPE = new Type<>(loc("aim"));
+        public static final StreamCodec<FriendlyByteBuf, AimPayload> CODEC = StreamCodec.of(
+                (b, p) -> {
+                    b.writeLong(p.tick);
+                    b.writeDouble(p.x);
+                    b.writeDouble(p.z);
+                },
+                b -> new AimPayload(b.readLong(), b.readDouble(), b.readDouble()));
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
+    /** Вітер дме на гравця зі швидкістю mph: сервер може зламати картини поруч. */
+    public record HangPayload(float mph) implements CustomPacketPayload {
+        public static final Type<HangPayload> TYPE = new Type<>(loc("hang"));
+        public static final StreamCodec<FriendlyByteBuf, HangPayload> CODEC = StreamCodec.of(
+                (b, p) -> b.writeFloat(p.mph), b -> new HangPayload(b.readFloat()));
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
+    /** Клієнт просить виконати команду. kind: 0..3 як у SummonPayload, 4 kill, 5 wind <speed>, 6 wind auto, 7 aim (a, b = точка), 8 циклон. */
     public record RequestPayload(byte kind, int param, double x, double z, double a, double b, double speed)
             implements CustomPacketPayload {
         public static final Type<RequestPayload> TYPE = new Type<>(loc("request"));
@@ -197,6 +226,9 @@ public final class Net {
         r.playToClient(SummonPayload.TYPE, SummonPayload.CODEC, (p, ctx) -> ctx.enqueueWork(() -> ClientNet.onSummon(p)));
         r.playToClient(KillPayload.TYPE, KillPayload.CODEC, (p, ctx) -> ctx.enqueueWork(() -> ClientNet.onKill(p)));
         r.playToClient(WindPayload.TYPE, WindPayload.CODEC, (p, ctx) -> ctx.enqueueWork(() -> ClientNet.onWind(p)));
+        r.playToClient(AimPayload.TYPE, AimPayload.CODEC, (p, ctx) -> ctx.enqueueWork(() -> ClientNet.onAim(p)));
+        r.playToServer(HangPayload.TYPE, HangPayload.CODEC,
+                (p, ctx) -> ctx.enqueueWork(() -> ServerSide.onHang(p, ctx.player())));
         r.playToServer(RequestPayload.TYPE, RequestPayload.CODEC,
                 (p, ctx) -> ctx.enqueueWork(() -> ServerSide.onRequest(p, ctx.player())));
         r.playToServer(ScourPayload.TYPE, ScourPayload.CODEC,

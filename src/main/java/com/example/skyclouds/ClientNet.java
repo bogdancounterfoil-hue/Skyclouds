@@ -50,6 +50,7 @@ final class ClientNet {
             }
             case 1 -> Storms.summonSupercell(p.wx(), p.wz(), wx, wz, p.tick(), p.id(), p.ph1(), p.ph2());
             case 2 -> Storms.summonTornado(p.param(), p.wx(), p.wz(), wx, wz, p.ax(), p.az(), p.tick(), p.id(), p.ph1());
+            case 4 -> Storms.summonCyclone(p.wx(), p.wz(), wx, wz, p.tick(), p.id(), p.ph1());
             case 3 -> Storms.summonSquall(p.param(), p.wx(), p.wz(), wx, wz, p.ax(), p.az(), p.tick(), p.id());
             default -> { }
         }
@@ -57,6 +58,11 @@ final class ClientNet {
 
     static void onKill(Net.KillPayload p) {
         Storms.kill(p.tick());
+    }
+
+    static void onAim(Net.AimPayload p) {
+        double t = p.tick();
+        Storms.aim(p.x(), p.z(), p.tick(), Wind.offsetX(t), Wind.offsetZ(t), Wind.velXAt(t), Wind.velZAt(t));
     }
 
     static void onWind(Net.WindPayload p) {
@@ -78,6 +84,12 @@ final class ClientNet {
 
     static void queueBlock(BlockPos pos, Block expected) {
         if (BLOCKS.size() < 200) BLOCKS.add(new long[] {pos.asLong(), BuiltInRegistries.BLOCK.getId(expected)});
+    }
+
+    private static float hang;
+
+    static void queueHang(float mph) {
+        hang = Math.max(hang, mph);
     }
 
     static void queuePull(int cell, long tick, double cx, double cz, float rc, float reach, float k, double y) {
@@ -109,6 +121,10 @@ final class ClientNet {
         if (pull != null) {
             PacketDistributor.sendToServer(pull);
             pull = null;
+        }
+        if (hang > 0.0f) {
+            PacketDistributor.sendToServer(new Net.HangPayload(hang));
+            hang = 0.0f;
         }
     }
 }

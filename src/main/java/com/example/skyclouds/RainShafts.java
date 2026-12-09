@@ -81,6 +81,8 @@ final class RainShafts {
                 quads += shells(bb, c, strength, cam, ox, oz, time, cloudBase, groundY, far);
             } else if (c.sq && c.stage >= 2) {
                 quads += wall(bb, c, strength, cam, ox, oz, time, cloudBase, groundY, far);
+            } else if (c.cy) {
+                quads += cyclone(bb, c, strength, cam, ox, oz, time, cloudBase, groundY, far);
             }
         }
         if (quads == 0) return;
@@ -140,6 +142,52 @@ final class RainShafts {
                 PP[i] = h(c.id + s * 7, i, 9) * 1.5f;
             }
             quads += emit(bb, SEG, true, yTop, cam, time, c.flash);
+        }
+        return quads;
+    }
+
+    /**
+     * Циклон: три кільця окремих стовпів дощу навколо ока, що разом обертаються проти годинникової стрілки;
+     * зовнішні кільця повільніші й ширші, тож виходять спіральні смуги.
+     */
+    private static int cyclone(BufferBuilder bb, Storms.Cell c, float strength, Vec3 cam, double ox, double oz,
+                               float time, int cloudBase, int groundY, float far) {
+        float gate = Storms.smooth01((c.grow(time) - 0.30f) / 0.3f);
+        if (gate <= 0.01f) return 0;
+        float re = c.cyEye(time);
+        float cxr = (float) (c.cx + ox - cam.x);
+        float czr = (float) (c.cz + oz - cam.z);
+        float k = Projection.cellScale(far, (float) Math.sqrt(cxr * cxr + czr * czr), c);
+        float yTop = cloudBase - c.drop() - 10.0f;
+        float[] ringR = {1.7f, 3.8f, 6.4f};
+        float[] ringW = {0.9f, 1.5f, 2.2f};
+        int[] ringN = {7, 11, 14};
+        float[] ringSpd = {1.0f, 0.75f, 0.55f};
+        int quads = 0;
+        final int PTS = 14;
+        for (int ring = 0; ring < 3; ring++) {
+            for (int j = 0; j < ringN[ring]; j++) {
+                float a = j * (Mth.TWO_PI / ringN[ring]) + c.cyRot(time) * ringSpd[ring] * 2.0f + ring * 0.9f;
+                float rr = ringR[ring] * re * (0.9f + 0.2f * h(c.id + ring, j, 3));
+                float bx = cxr + (float) Math.cos(a) * rr;
+                float bz = czr + (float) Math.sin(a) * rr;
+                float rad = ringW[ring] * re * (0.8f + 0.4f * h(c.id + ring * 9, j, 5));
+                float dsc = descent(gate, h(c.id + ring, j, 21));
+                for (int i = 0; i < PTS; i++) {
+                    float b = i * (Mth.TWO_PI / PTS);
+                    float n = 0.85f + 0.30f * h(c.id + ring * 17 + j, i, 8);
+                    float px = bx + (float) Math.cos(b) * rad * n;
+                    float pz = bz + (float) Math.sin(b) * rad * n;
+                    float d = Mth.sqrt(px * px + pz * pz);
+                    PX[i] = px;
+                    PZ[i] = pz;
+                    PK[i] = k;
+                    PA[i] = 0.90f * strength * near(px, pz) * (0.8f + 0.2f * h(c.id, i + j * 16, 5)) * (0.30f + 0.70f * dsc);
+                    PB[i] = yTop + (groundFor((float) cam.y, groundY, d) - yTop) * dsc;
+                    PP[i] = h(c.id + ring * 5 + j, i, 9) * 1.5f;
+                }
+                quads += emit(bb, PTS, true, yTop, cam, time, c.flash);
+            }
         }
         return quads;
     }

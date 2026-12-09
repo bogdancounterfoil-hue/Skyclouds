@@ -98,6 +98,10 @@ public final class Storms {
         float best = 0.0f;
         for (int i = 0; i < activeSize(); i++) {
             Cell c = active(i);
+            if (c.cy) {
+                best = Math.max(best, c.cyHail(xs, zs, time));
+                continue;
+            }
             if (!c.tor || c.rot(time) < 0.15f) continue;
             float a = c.torAge(time);
             // град іде від початку обертання й до кінця торнадо, разом із дощем
@@ -189,6 +193,14 @@ public final class Storms {
         final boolean natural;
         final boolean sup;      // суперкомірка: об'ємна хмара з баштою й ковадлом
         final boolean shafts;   // стовп дощу під суперкоміркою (під шквалом стовпи свої)
+        boolean cy;             // циклон: величезна воронка хмар із оком, спіральними смугами дощу й вітром
+        // кермування (/vortex aim): швидкість у просторі хмар, момент початку й тривалість; плюс накопичений зсув
+        float sbX;
+        float sbZ;
+        float stVX;
+        float stVZ;
+        float stT0;
+        float stDur;
         boolean sq;             // шквальна лінія
         int stage;              // стадія шквалу: 1 хмарна лінія, 2 шквал, 3 сильний шквал зі зривом листя
         float nx;               // напрямок руху лінії (одиничний)
@@ -386,10 +398,118 @@ public final class Storms {
 
         /** Шквальна лінія повільно йде вперед відносно хмар (а хмари дрейфують із вітром). */
         void advance(float time) {
-            if (!sq) return;
+            float k = Mth.clamp(time - stT0, 0.0f, stDur);
+            float ox = sbX + stVX * k;
+            float oz = sbZ + stVZ * k;
+            if (!sq) {
+                cx = cx0 + ox;
+                cz = cz0 + oz;
+                return;
+            }
             float t = Math.max(0.0f, time - start);
-            cx = cx0 + nx * SQ_SPEED * t;
-            cz = cz0 + nz * SQ_SPEED * t;
+            cx = cx0 + nx * SQ_SPEED * t + ox;
+            cz = cz0 + nz * SQ_SPEED * t + oz;
+        }
+
+        /** Нова швидкість руху в просторі хмар з моменту time на dur тіків; попередній зсув запам'ятовується. */
+        void steer(float time, float vx, float vz, float dur) {
+            float k = Mth.clamp(time - stT0, 0.0f, stDur);
+            sbX += stVX * k;
+            sbZ += stVZ * k;
+            stVX = vx;
+            stVZ = vz;
+            stT0 = time;
+            stDur = Math.max(1.0f, dur);
+        }
+
+        // ---------------------------------------------------------------- циклон
+        float cyEye(float time) {
+            return Math.max(18.0f, curRadius(time) * 0.075f);
+        }
+
+        float cyRot(float time) {
+            return ph1 + time * 0.00045f;     // проти годинникової стрілки, як у північній півкулі
+        }
+
+        /** Спіральна смуга 0..1: де вона проходить, там густіше. */
+        private float cyArm(float dx, float dz, float r, float re, float time) {
+            float lr = (float) Math.log(Math.max(r, re) / re);
+            return 0.5f + 0.5f * (float) Math.cos(2.0f * ((float) Math.atan2(dz, dx) - cyRot(time)) + 2.6f * lr);
+        }
+
+        private float cyWall(float r, float re) {
+            float q = (r - 1.7f * re) / re;
+            return (float) Math.exp(-q * q);
+        }
+
+        /** Густота хмар циклону: стіна ока, спіральні смуги, пусте око. Біла на початку, темніша з розвитком. */
+        float cyAt(float xs, float zs, float time) {
+            float v = vis(time);
+            if (v <= 0.001f) return 0.0f;
+            float R = curRadius(time);
+            float dx = xs - cx;
+            float dz = zs - cz;
+            float r = Mth.sqrt(dx * dx + dz * dz);
+            if (r >= R * 1.3f) return 0.0f;
+            float re = cyEye(time);
+            float arm = cyArm(dx, dz, r, re, time);
+            float outer = 1.0f - smooth01((r - 0.25f * R) / (1.05f * R));
+            float eye = smooth01((r - 0.6f * re) / (0.5f * re));
+            float body = Math.max(cyWall(r, re), (0.30f + 0.55f * arm) * outer);
+            return Mth.clamp(eye * body * (0.55f + 0.45f * grow(time)) * v, 0.0f, 1.0f);
+        }
+
+        /** 0..1: наскільки тут чисте небо (око). Віднімається від густоти звичайних хмар. */
+        float cyClear(float xs, float zs, float time) {
+            float v = vis(time);
+            if (v <= 0.001f) return 0.0f;
+            float dx = xs - cx;
+            float dz = zs - cz;
+            float re = cyEye(time);
+            float r = Mth.sqrt(dx * dx + dz * dz);
+            if (r >= re * 1.2f) return 0.0f;
+            return (1.0f - smooth01((r - 0.45f * re) / (0.6f * re))) * v;
+        }
+
+        /** Дощ циклону: щільна стіна ока й спіральні смуги; починається, коли хмари вже потемніли. */
+        float cyRain(float xs, float zs, float time) {
+            float gate = smooth01((grow(time) - 0.35f) / 0.3f) * life(time);
+            if (gate <= 0.001f) return 0.0f;
+            float R = curRadius(time);
+            float dx = xs - cx;
+            float dz = zs - cz;
+            float r = Mth.sqrt(dx * dx + dz * dz);
+            if (r >= R * 0.9f) return 0.0f;
+            float re = cyEye(time);
+            float arm = cyArm(dx, dz, r, re, time);
+            float outer = 1.0f - smooth01((r - 0.2f * R) / (0.7f * R));
+            float eye = smooth01((r - 0.6f * re) / (0.4f * re));
+            return Mth.clamp(eye * Math.max(0.95f * cyWall(r, re), 0.75f * arm * arm * outer) * gate, 0.0f, 1.0f);
+        }
+
+        /** Вітер циклону, миль/год, на відстані d від центру: тиша в оці, максимум біля стіни, далі слабне. */
+        float cyMph(float d, float time) {
+            float g = smooth01((grow(time) - 0.40f) / 0.45f) * life(time);
+            if (g <= 0.0f) return 0.0f;
+            float re = cyEye(time);
+            float peak = 100.0f * g;
+            float rmax = 1.6f * re;
+            float v;
+            if (d < 0.5f * re) {
+                v = 0.10f;
+            } else if (d < rmax) {
+                v = 0.10f + 0.90f * smooth01((d - 0.5f * re) / (rmax - 0.5f * re));
+            } else {
+                v = (float) Math.pow(rmax / d, 0.6f);
+            }
+            float R = curRadius(time);
+            v *= 1.0f - smooth01((d - 1.0f * R) / (0.3f * R));
+            return peak * v;
+        }
+
+        float cyHail(float xs, float zs, float time) {
+            float g = smooth01((grow(time) - 0.75f) / 0.2f);
+            return g <= 0.0f ? 0.0f : Mth.clamp(cyRain(xs, zs, time) * 1.1f, 0.0f, 1.0f) * g * 0.8f;
         }
         float sqU;                              // результат lineCoords: уздовж лінії
         float sqV;                              // вздовж руху, 0 у центрі смуги, + це фронт
@@ -514,7 +634,7 @@ public final class Storms {
         /** Поточний радіус: у процесі формування шторм росте в ширину. */
         float curRadius(float time) {
             // суперкомірка й шквал починають малою хмарою й ростуть; решта як було
-            return radius * ((sup || sq) ? 0.08f + 0.92f * grow(time) : 0.35f + 0.65f * grow(time));
+            return radius * (cy ? 0.06f + 0.94f * grow(time) : (sup || sq) ? 0.08f + 0.92f * grow(time) : 0.35f + 0.65f * grow(time));
         }
 
         /** Центр зони дощу. У суперкомірки він зміщений убік від центру. */
@@ -532,12 +652,13 @@ public final class Storms {
 
         /** На скільки блоків низ цієї хмари нижче за звичайні хмари. */
         float drop() {
-            return sup ? 62.0f : (sq ? 34.0f : 0.0f);
+            return sup ? 62.0f : (sq ? 34.0f : (cy ? 18.0f : 0.0f));
         }
 
         /** Сила дощу цієї клітини: у суперкомірки тільки в зоні опадів, у решти як інтенсивність. */
         float rainAt(float xs, float zs, float time) {
             if (sq) return sqRainAt(xs, zs, time);
+            if (cy) return cyRain(xs, zs, time);
             if (!sup) return at(xs, zs, time);
             float amp = amp(time);
             if (amp <= 0.001f) return 0.0f;
@@ -565,6 +686,7 @@ public final class Storms {
         /** Інтенсивність цієї клітини 0..1 у точці простору хмар. */
         float at(float xs, float zs, float time) {
             if (sq) return sqAt(xs, zs, time);
+            if (cy) return cyAt(xs, zs, time);
             float amp = amp(time);
             if (amp <= 0.001f) return 0.0f;
 
@@ -699,6 +821,57 @@ public final class Storms {
         lastSeen = -1.0f;
         SUMMONED.add(c);
         dirty = true;
+    }
+
+    /** Призвати циклон: величезний, росте з маленької білої хмари кілька хвилин, живе близько 20 хвилин. */
+    public static void summonCyclone(double worldX, double worldZ, double windX, double windZ, long gameTime,
+                                     int id, float fph1) {
+        if (SUMMONED.size() >= 8) {
+            SUMMONED.remove(0);
+        }
+        float ph1 = id >= 0 ? fph1 : (float) (Math.random() * 6.2832);
+        Cell c = new Cell(id >= 0 ? id : nextId++, (float) (worldX - windX), (float) (worldZ - windZ), (float) gameTime,
+                2400.0f, 7200.0f, 24000.0f, 4000.0f, ph1, 0.0f, false, false, 0.0f);
+        c.cy = true;
+        lastSeen = -1.0f;
+        SUMMONED.add(c);
+        dirty = true;
+    }
+
+    /**
+     * Спрямувати прикликані шторми до точки світу: вони їдуть туди зі швидкістю 0.45 блока за тік
+     * (відносно землі, з урахуванням вітру) і зупиняються біля неї. Повертає, скільки штормів спрямовано.
+     */
+    public static int aim(double targetX, double targetZ, long tick, double windX, double windZ,
+                          double windVX, double windVZ) {
+        int n = 0;
+        float t = (float) tick;
+        for (int i = 0; i < SUMMONED.size(); i++) {
+            Cell c = SUMMONED.get(i);
+            if (c.killAt >= 0.0f) continue;
+            c.advance(t);
+            double dx = targetX - (c.cx + windX);
+            double dz = targetZ - (c.cz + windZ);
+            double dist = Math.sqrt(dx * dx + dz * dz);
+            if (dist < 5.0) continue;
+            double v = 0.45;
+            c.steer(t, (float) (dx / dist * v - windVX), (float) (dz / dist * v - windVZ), (float) (dist / v));
+            n++;
+        }
+        dirty = true;
+        return n;
+    }
+
+    /** Наскільки тут ясне око циклону 0..1 (у просторі хмар). */
+    static float eyeClear(float xs, float zs, float time) {
+        float best = 0.0f;
+        for (int i = 0; i < ACTIVE.size(); i++) {
+            Cell c = ACTIVE.get(i);
+            if (!c.cy) continue;
+            float v = c.cyClear(xs, zs, time);
+            if (v > best) best = v;
+        }
+        return best;
     }
 
     /** Розсіяти всі шторми. Повертає кількість прикликаних, що розсіюються. */
@@ -893,6 +1066,11 @@ public final class Storms {
                 if (rv > best) best = Math.min(1.0f, rv);
                 continue;
             }
+            if (c.cy) {
+                float rv = c.cyRain(xs, zs, time) * 2.2f;
+                if (rv > best) best = Math.min(1.0f, rv);
+                continue;
+            }
             if (!c.shafts) continue;
             float amp = c.amp(time);
             if (amp < 0.3f) continue;
@@ -913,6 +1091,13 @@ public final class Storms {
             Cell c = ACTIVE.get(i);
             if (c.sq) {
                 float wv = c.sqWindAt(xs, zs, time);
+                if (wv > best) best = wv;
+                continue;
+            }
+            if (c.cy) {
+                float cdx = xs - c.cx;
+                float cdz = zs - c.cz;
+                float wv = Math.min(1.0f, c.cyMph(Mth.sqrt(cdx * cdx + cdz * cdz), time) / 110.0f);
                 if (wv > best) best = wv;
                 continue;
             }
@@ -944,8 +1129,14 @@ public final class Storms {
         float best = 0.0f;
         for (int i = 0; i < ACTIVE.size(); i++) {
             Cell c = ACTIVE.get(i);
-            if (!c.sq || c.stage < 2) continue;
-            float v = c.sqRainAt(xs, zs, time);
+            float v;
+            if (c.cy) {
+                v = c.cyRain(xs, zs, time);
+            } else if (c.sq && c.stage >= 2) {
+                v = c.sqRainAt(xs, zs, time);
+            } else {
+                continue;
+            }
             if (v > best) best = v;
         }
         return smooth01(best / 0.6f);

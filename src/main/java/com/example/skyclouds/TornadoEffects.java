@@ -215,6 +215,69 @@ public final class TornadoEffects {
             pull(mc, level, c, cx, cz, time, rbase, now);
         }
         trailTick(level, px, pz);
+        if (CloudConfig.TORNADO_DAMAGE.get()) {
+            for (int i = 0; i < Storms.activeSize(); i++) {
+                Storms.Cell c = Storms.active(i);
+                if (c.cy) cycloneTick(mc, level, c, time, ox, oz, px, pz, now);
+            }
+        }
+    }
+
+    /** Вітер циклону навколо гравця: зриває листя й слабкі блоки, б'є вікна, ламає картини й рамки. */
+    private static void cycloneTick(Minecraft mc, ClientLevel level, Storms.Cell c, float time, double ox, double oz,
+                                    double px, double pz, long now) {
+        float pdx = (float) (px - ox) - c.cx;
+        float pdz = (float) (pz - oz) - c.cz;
+        float mphP = c.cyMph(Mth.sqrt(pdx * pdx + pdz * pdz), time);
+        if (mphP < 45.0f) return;
+        int removed = 0;
+        int samples = 10 + (int) (mphP * 0.12f);
+        int events = 0;
+        for (int s = 0; s < samples && removed < 2; s++) {
+            double a = Math.random() * 6.2831853;
+            double r = VIEW * Math.sqrt(Math.random());
+            double x = px + Math.cos(a) * r;
+            double z = pz + Math.sin(a) * r;
+            float cdx = (float) (x - ox) - c.cx;
+            float cdz = (float) (z - oz) - c.cz;
+            float mph = c.cyMph(Mth.sqrt(cdx * cdx + cdz * cdz), time) * (0.8f + 0.4f * (float) Math.random());
+            if (mph < 45.0f) continue;
+            int bx = Mth.floor(x);
+            int bz = Mth.floor(z);
+            if (!level.hasChunkAt(new BlockPos(bx, 64, bz))) continue;
+            int top = level.getHeight(Heightmap.Types.MOTION_BLOCKING, bx, bz) - 1;
+            if (top <= level.getMinBuildHeight()) continue;
+            int by = top - (int) (Math.random() * Math.random() * 4.0);
+            BlockPos pos = new BlockPos(bx, by, bz);
+            BlockState st = level.getBlockState(pos);
+            if (st.isAir()) continue;
+            float limit = BlockWind.threshold(st);
+            if (mph < limit) continue;
+            if (by < top && !exposed(level, pos)) continue;
+            if (Math.random() > 0.35) continue;
+            if (!BlockWind.isSoft(limit) && events < 2 && Math.random() < 0.4) {
+                level.levelEvent(2001, pos, Block.getId(st));
+                events++;
+            }
+            record(pos, st.getBlock(), false);
+            setReal(level, pos, Blocks.AIR.defaultBlockState(), st.getBlock());
+            removedDone++;
+            removed++;
+        }
+        // картини й рамки на відкритих стінах
+        if (now % 10L == 0L && mphP >= 60.0f) {
+            MinecraftServer srv = mc.getSingleplayerServer();
+            if (srv != null) {
+                final net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level> dim = level.dimension();
+                final double fx = px;
+                final double fy = mc.player.getY();
+                final double fz = pz;
+                final float fm = mphP;
+                srv.execute(() -> ServerDamage.hangingWind(srv.getLevel(dim), fx, fy, fz, fm));
+            } else if (ClientNet.serverHasMod) {
+                ClientNet.queueHang(mphP);
+            }
+        }
     }
 
     /** Слід запам'ятовується, щоб трава стала землею й там, де чанки завантажаться пізніше. */

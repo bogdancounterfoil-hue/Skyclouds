@@ -107,6 +107,18 @@ final class ServerDamage {
     }
 
 
+    /** Вітер циклону ламає картини й рамки на відкритих стінах поруч (x, y, z) з імовірністю від швидкості. */
+    static void hangingWind(ServerLevel sl, double x, double y, double z, float mph) {
+        if (sl == null || mph < 60.0f) return;
+        net.minecraft.world.phys.AABB box = new net.minecraft.world.phys.AABB(x - 40.0, y - 30.0, z - 40.0, x + 40.0, y + 30.0, z + 40.0);
+        float p = Math.min(0.25f, (mph - 55.0f) / 100.0f * 0.12f);
+        for (net.minecraft.world.entity.decoration.HangingEntity e :
+                sl.getEntitiesOfClass(net.minecraft.world.entity.decoration.HangingEntity.class, box)) {
+            if (!sl.canSeeSky(e.blockPosition())) continue;
+            if (Math.random() < p) e.hurt(sl.damageSources().generic(), 4.0f);
+        }
+    }
+
     /** Раз на тік сервера: свіжий слід тимчасово не відростає. */
     static void healTick(ServerLevel sl) {
         if (scN > 0) healServer(sl);

@@ -24,7 +24,7 @@ import net.neoforged.neoforge.client.event.ViewportEvent;
  */
 @EventBusSubscriber(modid = SkyCloudsMod.MOD_ID, value = Dist.CLIENT)
 public final class StormFog {
-    private static final float TARGET_FAR = 20.0f;   // дальність видимості в повну зливу, блоків
+    private static final float TARGET_FAR = 10.0f;   // дальність видимості в повну зливу, блоків
     private static float factor;
     private static float brown;
     private static float inside;   // у воронці торнадо: білий туман

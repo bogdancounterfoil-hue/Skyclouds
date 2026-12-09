@@ -623,6 +623,7 @@ public final class CloudRenderer {
         float d = Mth.clamp((raw - 0.5f) * 2.4f + 0.5f, 0.0f, 1.0f);
 
         float life = noise3(wx * 0.004f, wz * 0.004f, time * 0.00015f, 11);
-        return Mth.clamp(d + (life - 0.5f) * 0.5f + storm * 0.55f, 0.0f, 1.0f);
+        float clear = Storms.eyeClear(x, z, time);   // око циклону: чисте небо
+        return Mth.clamp((d + (life - 0.5f) * 0.5f + storm * 0.55f) * (1.0f - clear), 0.0f, 1.0f);
     }
 }

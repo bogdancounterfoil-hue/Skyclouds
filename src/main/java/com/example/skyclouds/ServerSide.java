@@ -96,6 +96,11 @@ public final class ServerSide {
                 log(tick, false, new Net.SummonPayload((byte) 2, Math.max(0, Math.min(5, r.param())), id, r.x(), r.z(),
                         r.a(), r.b(), ph1, 0.0f, tick));
             }
+            case 7 -> log(tick, false, new Net.AimPayload(tick, r.a(), r.b()));
+            case 8 -> {
+                int id = nextId++;
+                log(tick, false, new Net.SummonPayload((byte) 4, 0, id, r.x(), r.z(), 0.0, 0.0, ph1, 0.0f, tick));
+            }
             case 4 -> {
                 // старі прикликані шторми вже не потрібні новим гравцям
                 LOG.removeIf(e -> !e.wind);
@@ -130,6 +135,11 @@ public final class ServerSide {
     }
 
     // ------------------------------------------------------------------------------------ зміни світу
+
+    static void onHang(Net.HangPayload p, Player player) {
+        if (!(player instanceof ServerPlayer sp) || !budget(sp)) return;
+        ServerDamage.hangingWind(sp.serverLevel(), sp.getX(), sp.getY(), sp.getZ(), Math.min(p.mph(), 200.0f));
+    }
 
     static void onScour(Net.ScourPayload p, Player player) {
         if (!(player instanceof ServerPlayer sp) || !budget(sp)) return;

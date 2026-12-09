@@ -183,6 +183,15 @@ public final class Wind {
         return offsetZ(curTime + partial);
     }
 
+    /** Швидкість вітру (блоків за тік) у момент гри t. */
+    public static double velXAt(double t) {
+        return velocity(t, true);
+    }
+
+    public static double velZAt(double t) {
+        return velocity(t, false);
+    }
+
     public static double velX() {
         return velocity(curTime, true);
     }

@@ -15,7 +15,8 @@ import java.util.Locale;
 /**
  * /vortex summon storm [small|medium|large]   призвати шторм над гравцем
  * /vortex summon supercell                   суперкомірка: об'ємна грозова хмара зі стовпами дощу й блискавками
- * /vortex summon cyclone | squall | tornado   у меню, але ще не реалізовано
+ * /vortex summon cyclone                    циклон: око, спіральні смуги дощу, сильний вітер
+ * /vortex aim <нік | x z>                    спрямувати прикликані шторми до гравця чи координат
  * /vortex kill                                розсіяти всі шторми
  * /vortex wind [auto|швидкість]               показати чи задати вітер (блоків за секунду)
  *
@@ -40,7 +41,7 @@ public final class VortexCommand {
                                         .then(Commands.literal("large")
                                                 .executes(ctx -> summonStorm(Storms.Size.LARGE))))
                                 .then(Commands.literal("supercell").executes(ctx -> summonSupercell()))
-                                .then(Commands.literal("cyclone").executes(ctx -> notReady("циклон")))
+                                .then(Commands.literal("cyclone").executes(ctx -> summonCyclone()))
                                 .then(Commands.literal("squall")
                                         .executes(ctx -> summonSquall(2))
                                         .then(Commands.literal("1").executes(ctx -> summonSquall(1)))
@@ -54,6 +55,13 @@ public final class VortexCommand {
                                         .then(Commands.argument("ef", com.mojang.brigadier.arguments.IntegerArgumentType.integer(0, 5))
                                                 .executes(ctx -> summonTornado(com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "ef"))))))
                         .then(Commands.literal("kill").executes(ctx -> kill()))
+                        .then(Commands.literal("aim")
+                                .then(Commands.argument("x", DoubleArgumentType.doubleArg(-3.0e7, 3.0e7))
+                                        .then(Commands.argument("z", DoubleArgumentType.doubleArg(-3.0e7, 3.0e7))
+                                                .executes(ctx -> aim(DoubleArgumentType.getDouble(ctx, "x"),
+                                                        DoubleArgumentType.getDouble(ctx, "z")))))
+                                .then(Commands.argument("player", com.mojang.brigadier.arguments.StringArgumentType.word())
+                                        .executes(ctx -> aimPlayer(com.mojang.brigadier.arguments.StringArgumentType.getString(ctx, "player")))))
                         .then(Commands.literal("debug").executes(ctx -> debug()))
                         .then(Commands.literal("blockwind").executes(ctx -> blockWind()))
                         .then(Commands.literal("tornadoinfo").executes(ctx -> tornadoInfo()))
@@ -69,6 +77,47 @@ public final class VortexCommand {
         if (player != null) {
             player.displayClientMessage(Component.literal(text), false);
         }
+    }
+
+    private static int summonCyclone() {
+        Minecraft mc = Minecraft.getInstance();
+        LocalPlayer player = mc.player;
+        if (player == null || mc.level == null) return 0;
+        long gameTime = mc.level.getGameTime();
+        // центр попереду, метрів за 2500: щоб око було видно здалека, а вітер ще не накрив
+        double yaw = Math.toRadians(player.getYRot());
+        double sx = player.getX() - Math.sin(yaw) * 2500.0;
+        double sz = player.getZ() + Math.cos(yaw) * 2500.0;
+        if (!ClientNet.request(8, 0, sx, sz, 0.0, 0.0, 0.0)) {
+            Storms.summonCyclone(sx, sz, Wind.x(0.0f), Wind.z(0.0f), gameTime, -1, 0.0f);
+        }
+        say("Циклон починає формуватися попереду, десь за 2500 блоків: спершу мала біла хмара, що обертається, "
+                + "потім хмари темніють, іде дощ, а вітер росте. Щоб він дійшов до вас: /vortex aim <нік> або /vortex aim <x> <z>");
+        return 1;
+    }
+
+    private static int aimPlayer(String name) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.level == null) return 0;
+        for (net.minecraft.world.entity.player.Player p : mc.level.players()) {
+            if (p.getGameProfile().getName().equalsIgnoreCase(name)) {
+                return aim(p.getX(), p.getZ());
+            }
+        }
+        say("Гравця " + name + " не знайдено поруч (його має бути видно у вашому світі).");
+        return 0;
+    }
+
+    private static int aim(double x, double z) {
+        Minecraft mc = Minecraft.getInstance();
+        LocalPlayer player = mc.player;
+        if (player == null || mc.level == null) return 0;
+        if (!ClientNet.request(7, 0, player.getX(), player.getZ(), x, z, 0.0)) {
+            long t = mc.level.getGameTime();
+            Storms.aim(x, z, t, Wind.offsetX(t), Wind.offsetZ(t), Wind.velXAt(t), Wind.velZAt(t));
+        }
+        say("Прикликані шторми поїхали до точки " + Math.round(x) + ", " + Math.round(z) + " і зупиняться біля неї.");
+        return 1;
     }
 
     private static int summonStorm(Storms.Size size) {
