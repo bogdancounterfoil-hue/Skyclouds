@@ -513,7 +513,7 @@ public final class TornadoEffects {
         MinecraftServer server = mc.getSingleplayerServer();
         if (server == null) {
             if (ClientNet.serverHasMod) {
-                ClientNet.queuePull(c.id, now, cx, cz, rc, reach, (float) Math.max(0.4, Math.min(1.6, c.torMph(time) / 120.0)), pl.getY());
+                ClientNet.queuePull(c.id, now, cx, cz, rc, reach, (float) Math.max(0.4, Math.min(2.4, c.torMph(time) / 120.0)), pl.getY());
             }
             return;
         }
@@ -551,7 +551,7 @@ public final class TornadoEffects {
         double d = Math.sqrt(dx * dx + dz * dz);
         if (d > reach || d < 0.01) return null;
         double k = 1.0 - d / reach;
-        double s = k * k * Math.max(0.4, Math.min(1.6, c.torMph(time) / 120.0));
+        double s = k * k * Math.max(0.4, Math.min(2.4, c.torMph(time) / 120.0));
         double nx = dx / d;
         double nz = dz / d;
         double lift = 1.0 - d / (reach * 0.35);

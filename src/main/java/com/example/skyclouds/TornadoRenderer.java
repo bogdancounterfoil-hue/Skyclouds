@@ -120,6 +120,8 @@ final class TornadoRenderer {
         float rot = c.rot(time);
         float prog = c.prog(time);
         float spin = c.rotAngle(time);
+        // швидкість обертання за силою: EF0 повільно, але помітно; EF3 і вище однакова
+        float spinK = 4.0f + 7.7f * Math.min(c.torEF, 3.0f) / 3.0f;
         float yb = SupercellRenderer.wallY(c.id, cloudBase + c.wallBase(time)) - (float) cam.y;   // низ стіни-хмари
         float yG = (float) (TornadoEffects.groundY(c, cam) - cam.y);       // земля під торнадо
         if (yG > yb - 8.0f) yG = yb - 8.0f;
@@ -209,7 +211,8 @@ final class TornadoRenderer {
             float rTip = Math.max(0.6f, rbase * 0.6f);
             // тонка при формуванні, ширшає разом із набором швидкості
             float widen = 0.25f + 0.75f * Storms.smooth01(c.growFrac(time) / 0.85f);
-            float rTop = (4.0f + 18.0f * rot * widen) + rbase * 2.0f;
+            int ty = Mth.clamp(c.torType, 0, 5);
+            float rTop = ((4.0f + 18.0f * rot * widen) + rbase * 2.0f) * new float[]{1.0f, 1.25f, 1.3f, 1.7f, 0.95f, 1.2f}[ty];
             float swayX = TornadoEffects.sway(c, time, rbase, false);
             float swayZ = TornadoEffects.sway(c, time, rbase, true);
             fxTip = fx + swayX;
@@ -227,11 +230,19 @@ final class TornadoRenderer {
             for (int i = 0; i <= RINGS; i++) {
                 float t = (float) i / RINGS;
                 float tv = Math.min(1.0f, t * len / Math.max(1.0f, yb - yTip));
-                float rad = rTip + (rTop - rTip) * (float) Math.pow(tv, 2.4);
+                float rad;
+                switch (ty) {
+                    case 1 -> rad = rTip + (rTop - rTip) * (float) Math.pow(tv, 1.15);                 // конус: рівномірно звужується
+                    case 2 -> rad = Math.max(rTip, rTop * 0.5f) * (0.9f + 0.1f * tv)                   // труба: однакова ширина
+                            + (rTop - rTop * 0.5f) * (float) Math.pow(tv, 5.0) ;
+                    case 3 -> rad = Math.max(rTip, rTop * (0.42f + 0.58f * (float) Math.pow(tv, 0.8))); // клин: широкий
+                    case 5 -> rad = rTip + (rTop - rTip) * (float) Math.pow(tv, 1.6);
+                    default -> rad = rTip + (rTop - rTip) * (float) Math.pow(tv, 2.4);                 // канат і хобот
+                }
                 float s = (float) Math.pow(1.0f - t, 1.6);
                 // повільний плавний вигин канату
                 float vis = Math.max(1.0f, yb - yTip);
-                float curl = 0.05f * vis * (float) Math.sin(t * len / vis * 3.6f + time * 0.0025f + c.id) * (float) Math.min(1.0f, t * 6.0f);
+                float curl = (ty == 4 ? 0.17f : 0.05f) * vis * (float) Math.sin(t * len / vis * 3.6f + time * 0.0025f + c.id) * (float) Math.min(1.0f, t * 6.0f);
                 float cxm = fx + swayX * s + curl;
                 float czm = fz + swayZ * s + 0.45f * curl * (float) Math.cos(t * 3.0f + time * 0.002f);
                 float y = yTip + t * len;
@@ -241,7 +252,7 @@ final class TornadoRenderer {
                 for (int j = 0; j < cols; j++) {
                     int jj = j % SEG;
                     float base = jj * (Mth.TWO_PI / SEG);
-                    float ang = base - time * 0.16f * (0.5f + rot) + t * 3.0f;
+                    float ang = base - spinK * 0.9f * spin + t * 3.0f;
                     float n = 1.0f + 0.07f * (float) Math.sin(ang * 3.0f + t * 6.0f) + 0.05f * (float) Math.sin(ang * 5.0f - t * 11.0f + time * 0.01f);
                     int idx = i * cols + j;
                     px[idx] = cxm + (float) Math.cos(base) * rad * n;
@@ -263,7 +274,8 @@ final class TornadoRenderer {
                     body *= 1.0f - 0.25f * Storms.smooth01((t - 0.25f) / 0.75f);
                     float tone = Mth.lerp(formed, 0.30f + 0.10f * face, body);   // сірий при формуванні, темний після
                     float edge = 0.30f + 0.70f * face;                          // м'який, рваний край силуету
-                    float a = Mth.lerp(formed, 0.60f + 0.37f * Mth.clamp(t * 5.0f, 0.0f, 1.0f),
+                    float gap = ty == 5 ? 0.10f + 0.90f * Storms.smooth01(0.5f + 1.3f * (float) Math.sin(t * 22.0f + time * 0.004f + c.id)) : 1.0f;
+                    float a = gap * Mth.lerp(formed, 0.60f + 0.37f * Mth.clamp(t * 5.0f, 0.0f, 1.0f),
                             Mth.clamp(edge * (0.85f + 0.3f * streak) * Mth.clamp(t * 6.0f + 0.4f, 0.0f, 1.0f), 0.0f, 1.0f));
                     col[idx] = argb(Math.min(0.75f, tone * flash), a, 0.0f);
                 }
@@ -284,7 +296,7 @@ final class TornadoRenderer {
                     for (int j = 0; j < cols; j++) {
                         int jj = j % SEG;
                         float base = jj * (Mth.TWO_PI / SEG);
-                        float ang = base + time * 0.11f * (0.5f + rot) - t * 2.0f;
+                        float ang = base + spinK * 0.6f * spin - t * 2.0f;
                         float wob = 1.0f + 0.22f * (float) Math.sin(ang * 4.0f + t * 9.0f) + 0.12f * (float) Math.sin(ang * 7.0f - t * 5.0f);
                         float rr = lrad[src] * (1.45f + 0.35f * (1.0f - t)) * wob + 1.5f;
                         int idx = i * cols + j;
@@ -320,7 +332,7 @@ final class TornadoRenderer {
                 for (int j = 0; j < cols; j++) {
                     int jj = j % SEG;
                     float base = jj * (Mth.TWO_PI / SEG);
-                    float ang = base - time * (0.09f + 0.03f * i);
+                    float ang = base - spinK * (0.35f + 0.1f * i) * spin;
                     float n = 1.0f + 0.26f * (float) Math.sin(ang * 3.0f + i) + 0.15f * (float) Math.sin(ang * 5.0f - i * 2.0f)
                             + 0.08f * (float) Math.sin(ang * 9.0f + time * 0.02f);
                     int idx = i * cols + j;

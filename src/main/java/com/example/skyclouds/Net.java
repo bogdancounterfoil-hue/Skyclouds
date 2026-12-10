@@ -90,15 +90,16 @@ public final class Net {
     }
 
     /** Шторми спрямовано до точки світу. */
-    public record AimPayload(long tick, double x, double z) implements CustomPacketPayload {
+    public record AimPayload(long tick, double x, double z, int id) implements CustomPacketPayload {
         public static final Type<AimPayload> TYPE = new Type<>(loc("aim"));
         public static final StreamCodec<FriendlyByteBuf, AimPayload> CODEC = StreamCodec.of(
                 (b, p) -> {
                     b.writeLong(p.tick);
                     b.writeDouble(p.x);
                     b.writeDouble(p.z);
+                    b.writeInt(p.id);
                 },
-                b -> new AimPayload(b.readLong(), b.readDouble(), b.readDouble()));
+                b -> new AimPayload(b.readLong(), b.readDouble(), b.readDouble(), b.readInt()));
 
         @Override
         public Type<? extends CustomPacketPayload> type() {

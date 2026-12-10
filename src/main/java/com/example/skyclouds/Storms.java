@@ -168,7 +168,7 @@ public final class Storms {
         torSlow = slowest;
     }
 
-    static final float[] EF_MPH = {75.0f, 98.0f, 123.0f, 150.0f, 185.0f, 225.0f};
+    static final float[] EF_MPH = {75.0f, 98.0f, 123.0f, 150.0f, 185.0f, 225.0f, 300.0f};   // останній: понад шкалу EF5, до ~300
     private static final int CELL = 600;             // клітка природних штормів, блоків
     private static final int SLOT = 9000;            // часове вікно, тіків
     private static final int RANGE = 5;              // скільки кліток навколо камери перевіряти
@@ -269,6 +269,7 @@ public final class Storms {
         boolean tor;                 // суперкомірка здатна породити торнадо
         boolean torForced;           // з команди: обов'язково опуститься й не зникне
         float torEF;                 // цільова сила, EF 0..5
+        int torType;                 // вид: 0 канат, 1 конус, 2 труба, 3 клин, 4 слонячий хобот, 5 сегментований
         float torReach = 1.0f;       // наскільки низько опуститься (1 = до землі; менше = втягнеться назад)
         float torLife = 4000.0f;     // скільки тіків тримається на землі (природне)
         float torBegin;              // вік клітини, коли починається обертання
@@ -349,10 +350,12 @@ public final class Storms {
         }
 
         /** Радіус воронки біля землі, блоків. */
+        static final float[] TYPE_SIZE = {1.0f, 1.6f, 2.1f, 3.3f, 1.1f, 1.5f};
+
         float torBaseRadius(float time) {
             float e = efNow(time);
             float p = prog(time);
-            return (1.0f + 1.1f * e) * (0.35f + 0.65f * smooth01(p));   // rope: тонкий канат
+            return (1.0f + 1.1f * e) * TYPE_SIZE[Mth.clamp(torType, 0, 5)] * (0.35f + 0.65f * smooth01(p));
         }
 
         /** Висота низу стіни-хмари над рівнем хмар (від'ємне число: нижче). */
@@ -362,8 +365,8 @@ public final class Storms {
 
         /** Швидкість вітру в ядрі, миль/год (середина діапазону EF). */
         float torMph(float time) {
-            float e = Mth.clamp(efNow(time), 0.0f, 5.0f);
-            int i = Math.min(4, (int) e);
+            float e = Mth.clamp(efNow(time), 0.0f, 6.0f);
+            int i = Math.min(5, (int) e);
             float f = e - i;
             float m = EF_MPH[i] + (EF_MPH[i + 1] - EF_MPH[i]) * f;
             return m * (0.8f + 0.2f * smooth01(prog(time) / 0.9f)) * (0.65f + 0.35f * growFrac(time));
@@ -777,6 +780,11 @@ public final class Storms {
 
     public static void summonTornado(int ef, double worldX, double worldZ, double windX, double windZ,
                                      double towardX, double towardZ, long gameTime, int id, float fph1) {
+        summonTornado(ef, 0, worldX, worldZ, windX, windZ, towardX, towardZ, gameTime, id, fph1);
+    }
+
+    public static void summonTornado(int ef, int type, double worldX, double worldZ, double windX, double windZ,
+                                     double towardX, double towardZ, long gameTime, int id, float fph1) {
         if (SUMMONED.size() >= 8) {
             SUMMONED.remove(0);
         }
@@ -786,7 +794,8 @@ public final class Storms {
                 950.0f, 4800.0f, 16000.0f, 3000.0f, ph1, ph2, false, true, 0.16f);
         c.tor = true;
         c.torForced = true;
-        c.torEF = Mth.clamp(ef, 0, 5);
+        c.torEF = Mth.clamp(ef, 0, 6);
+        c.torType = Mth.clamp(type, 0, 5);
         c.torReach = 1.0f;
         c.torBegin = c.form * 0.45f;
         lastSeen = -1.0f;
@@ -840,22 +849,54 @@ public final class Storms {
 
     /**
      * Спрямувати прикликані шторми до точки світу: вони їдуть туди зі швидкістю 0.45 блока за тік
-     * (відносно землі, з урахуванням вітру) і зупиняються біля неї. Повертає, скільки штормів спрямовано.
+     * (відносно землі, з урахуванням вітру) і не зупиняються. Повертає, скільки штормів спрямовано.
      */
     public static int aim(double targetX, double targetZ, long tick, double windX, double windZ,
                           double windVX, double windVZ) {
+        return aim(-1, targetX, targetZ, tick);
+    }
+
+    /**
+     * Спрямувати прикликані шторми (onlyId >= 0: лише один) так, щоб воно (для торнадо його воронка) пройшло
+     * через точку світу і поїхало далі в тому ж напрямку. Швидкість по землі лишається природною (за вітром),
+     * зміна вітру на шляху враховується наперед, бо вітер детермінований.
+     */
+    public static int aim(int onlyId, double targetX, double targetZ, long tick) {
         int n = 0;
         float t = (float) tick;
         for (int i = 0; i < SUMMONED.size(); i++) {
             Cell c = SUMMONED.get(i);
             if (c.killAt >= 0.0f) continue;
+            if (onlyId >= 0 && c.id != onlyId) continue;
             c.advance(t);
-            double dx = targetX - (c.cx + windX);
-            double dz = targetZ - (c.cz + windZ);
-            double dist = Math.sqrt(dx * dx + dz * dz);
-            if (dist < 5.0) continue;
-            double v = 0.45;
-            c.steer(t, (float) (dx / dist * v - windVX), (float) (dz / dist * v - windVZ), (float) (dist / v));
+            double v = Math.max(0.15, Math.sqrt(Wind.velXAt(tick) * Wind.velXAt(tick) + Wind.velZAt(tick) * Wind.velZAt(tick)));
+            double ox = 0.0;
+            double oz = 0.0;
+            if (c.tor) {
+                float tt = Math.max(t, c.start + c.form);
+                ox = c.torX(tt) - c.cx;
+                oz = c.torZ(tt) - c.cz;
+            }
+            double gx = c.cx + ox + Wind.offsetX(tick);
+            double gz = c.cz + oz + Wind.offsetZ(tick);
+            double d0 = Math.sqrt((targetX - gx) * (targetX - gx) + (targetZ - gz) * (targetZ - gz));
+            if (d0 < 5.0) continue;
+            double dur = d0 / v;
+            double selfX = c.sq ? c.nx * Cell.SQ_SPEED : 0.0;
+            double selfZ = c.sq ? c.nz * Cell.SQ_SPEED : 0.0;
+            double sx = 0.0;
+            double sz = 0.0;
+            for (int it = 0; it < 3; it++) {
+                double ta = tick + dur;
+                if (c.tor) {
+                    float tt = (float) Math.max(ta, c.start + c.form);
+                    ox = c.torX(tt) - c.cx;
+                    oz = c.torZ(tt) - c.cz;
+                }
+                sx = (targetX - ox - Wind.offsetX(ta) - c.cx) / dur - selfX;
+                sz = (targetZ - oz - Wind.offsetZ(ta) - c.cz) / dur - selfZ;
+            }
+            c.steer(t, (float) sx, (float) sz, 1.0e6f);
             n++;
         }
         dirty = true;
@@ -1013,6 +1054,9 @@ public final class Storms {
                             float r = rnd(ix, iz, s, 35);
                             c.torEF = r < 0.40f ? 0 : (r < 0.68f ? 1 : (r < 0.84f ? 2 : (r < 0.93f ? 3 : (r < 0.98f ? 4 : 5))));
                             c.torLife = 1500.0f + 7500.0f * rnd(ix, iz, s, 36);
+                            int[] pool = c.torEF <= 1 ? new int[]{0, 0, 4, 1, 5}
+                                    : (c.torEF <= 3 ? new int[]{1, 2, 4, 5, 0} : new int[]{3, 2, 3, 1});
+                            c.torType = pool[Math.min(pool.length - 1, (int) (rnd(ix, iz, s, 38) * pool.length))];
                         }
                     } else {
                         float p = rnd(ix, iz, s, 37);

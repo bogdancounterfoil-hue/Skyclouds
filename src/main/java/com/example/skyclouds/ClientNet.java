@@ -49,7 +49,7 @@ final class ClientNet {
                 Storms.summon(size, p.wx(), p.wz(), wx, wz, p.tick(), p.id(), p.ph1(), p.ph2());
             }
             case 1 -> Storms.summonSupercell(p.wx(), p.wz(), wx, wz, p.tick(), p.id(), p.ph1(), p.ph2());
-            case 2 -> Storms.summonTornado(p.param(), p.wx(), p.wz(), wx, wz, p.ax(), p.az(), p.tick(), p.id(), p.ph1());
+            case 2 -> Storms.summonTornado(p.param() % 10, p.param() / 10, p.wx(), p.wz(), wx, wz, p.ax(), p.az(), p.tick(), p.id(), p.ph1());
             case 4 -> Storms.summonCyclone(p.wx(), p.wz(), wx, wz, p.tick(), p.id(), p.ph1());
             case 3 -> Storms.summonSquall(p.param(), p.wx(), p.wz(), wx, wz, p.ax(), p.az(), p.tick(), p.id());
             default -> { }
@@ -62,7 +62,7 @@ final class ClientNet {
 
     static void onAim(Net.AimPayload p) {
         double t = p.tick();
-        Storms.aim(p.x(), p.z(), p.tick(), Wind.offsetX(t), Wind.offsetZ(t), Wind.velXAt(t), Wind.velZAt(t));
+        Storms.aim(p.id(), p.x(), p.z(), p.tick());
     }
 
     static void onWind(Net.WindPayload p) {

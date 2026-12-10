@@ -67,6 +67,19 @@ public final class ServerSide {
         return ++b[1] <= 40L;
     }
 
+    /** Призвати шторм від імені сервера (події за розкладом). */
+    static int spawn(long tick, int kind, int param, double x, double z, double a, double b) {
+        int id = nextId++;
+        float ph1 = (float) (Math.random() * 6.2832);
+        float ph2 = kind == 3 ? 0.0f : (float) (Math.random() * 6.2832);
+        log(tick, false, new Net.SummonPayload((byte) kind, param, id, x, z, a, b, ph1, ph2, tick));
+        return id;
+    }
+
+    static void aimStorm(long tick, double x, double z, int id) {
+        log(tick, false, new Net.AimPayload(tick, x, z, id));
+    }
+
     private static void log(long tick, boolean wind, CustomPacketPayload payload) {
         LOG.add(new Entry(tick, wind, payload));
         PacketDistributor.sendToAllPlayers(payload);
@@ -81,6 +94,10 @@ public final class ServerSide {
             sp.sendSystemMessage(Component.literal("Для команд /vortex потрібні права оператора."));
             return;
         }
+        if (r.kind() == 9) {
+            WeatherEvents.force(sp, r.param());
+            return;
+        }
         long tick = sp.level().getGameTime();
         if (Math.abs(r.x() - sp.getX()) > 4000.0 || Math.abs(r.z() - sp.getZ()) > 4000.0) return;
         float ph1 = (float) (Math.random() * 6.2832);
@@ -93,10 +110,10 @@ public final class ServerSide {
             }
             case 2 -> {
                 int id = nextId++;
-                log(tick, false, new Net.SummonPayload((byte) 2, Math.max(0, Math.min(5, r.param())), id, r.x(), r.z(),
+                log(tick, false, new Net.SummonPayload((byte) 2, Math.max(0, Math.min(6, r.param() % 10)) + 10 * Math.max(0, Math.min(5, r.param() / 10)), id, r.x(), r.z(),
                         r.a(), r.b(), ph1, 0.0f, tick));
             }
-            case 7 -> log(tick, false, new Net.AimPayload(tick, r.a(), r.b()));
+            case 7 -> log(tick, false, new Net.AimPayload(tick, r.a(), r.b(), -1));
             case 8 -> {
                 int id = nextId++;
                 log(tick, false, new Net.SummonPayload((byte) 4, 0, id, r.x(), r.z(), 0.0, 0.0, ph1, 0.0f, tick));
@@ -131,7 +148,10 @@ public final class ServerSide {
     @SubscribeEvent
     public static void onServerTick(ServerTickEvent.Post event) {
         ServerLevel level = event.getServer().overworld();
-        if (level != null) ServerDamage.healTick(level);
+        if (level != null) {
+            ServerDamage.healTick(level);
+            WeatherEvents.tick(level);
+        }
     }
 
     // ------------------------------------------------------------------------------------ зміни світу
@@ -186,7 +206,7 @@ public final class ServerSide {
         if (PULLED.size() > 64) PULLED.clear();
         ServerLevel sl = sp.serverLevel();
         float reach = Math.min(p.reach(), 200.0f);
-        float k = Math.max(0.4f, Math.min(1.6f, p.k()));
+        float k = Math.max(0.4f, Math.min(2.4f, p.k()));
         AABB box = new AABB(p.cx() - reach, p.y() - 80.0, p.cz() - reach, p.cx() + reach, p.y() + 140.0, p.cz() + reach);
         for (LivingEntity e : sl.getEntitiesOfClass(LivingEntity.class, box)) {
             if (e instanceof Player || !e.isAlive()) continue;

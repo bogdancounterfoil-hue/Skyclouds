@@ -49,9 +49,18 @@ public final class VortexCommand {
                                         .then(Commands.literal("normal").executes(ctx -> summonSquall(2)))
                                         .then(Commands.literal("severe").executes(ctx -> summonSquall(3))))
                                 .then(Commands.literal("tornado")
-                                        .executes(ctx -> summonTornado(2))
-                                        .then(Commands.argument("ef", com.mojang.brigadier.arguments.IntegerArgumentType.integer(0, 5))
-                                                .executes(ctx -> summonTornado(com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "ef"))))))
+                                        .executes(ctx -> summonTornado(2, 0))
+                                        .then(Commands.argument("ef", com.mojang.brigadier.arguments.IntegerArgumentType.integer(0, 6))
+                                                .executes(ctx -> summonTornado(com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "ef"), 0))
+                                                .then(Commands.literal("rope").executes(ctx -> summonTornado(com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "ef"), 0)))
+                                                .then(Commands.literal("cone").executes(ctx -> summonTornado(com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "ef"), 1)))
+                                                .then(Commands.literal("stovepipe").executes(ctx -> summonTornado(com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "ef"), 2)))
+                                                .then(Commands.literal("wedge").executes(ctx -> summonTornado(com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "ef"), 3)))
+                                                .then(Commands.literal("elephant").executes(ctx -> summonTornado(com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "ef"), 4)))
+                                                .then(Commands.literal("segmented").executes(ctx -> summonTornado(com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "ef"), 5))))))
+                        .then(Commands.literal("event")
+                                .executes(ctx -> forceEvent(0))
+                                .then(Commands.literal("mega").executes(ctx -> forceEvent(1))))
                         .then(Commands.literal("kill").executes(ctx -> kill()))
                         .then(Commands.literal("aim")
                                 .then(Commands.argument("x", DoubleArgumentType.doubleArg(-3.0e7, 3.0e7))
@@ -75,6 +84,15 @@ public final class VortexCommand {
         if (player != null) {
             player.displayClientMessage(Component.literal(text), false);
         }
+    }
+
+    private static int forceEvent(int mode) {
+        if (!ClientNet.request(9, mode, 0.0, 0.0, 0.0, 0.0, 0.0)) {
+            say("Події за розкладом працюють лише з модом на сервері (в одиночній грі це завжди так).");
+            return 0;
+        }
+        say(mode == 1 ? "Запущено рідкісну подію (великий клин) прямо на вас." : "Запущено випадкову подію за розкладом: вона піде на ваші координати.");
+        return 1;
     }
 
     private static int aimPlayer(String name) {
@@ -130,7 +148,7 @@ public final class VortexCommand {
         return 1;
     }
 
-    private static int summonTornado(int ef) {
+    private static int summonTornado(int ef, int type) {
         Minecraft mc = Minecraft.getInstance();
         LocalPlayer player = mc.player;
         if (player == null || mc.level == null) return 0;
@@ -138,8 +156,8 @@ public final class VortexCommand {
         double yaw = Math.toRadians(player.getYRot());
         double sx = player.getX() - Math.sin(yaw) * 1030.0;
         double sz = player.getZ() + Math.cos(yaw) * 1030.0;
-        if (!ClientNet.request(2, ef, sx, sz, player.getX(), player.getZ(), 0.0)) {
-            Storms.summonTornado(ef, sx, sz, Wind.x(0.0f), Wind.z(0.0f), player.getX(), player.getZ(), gameTime);
+        if (!ClientNet.request(2, ef + 10 * type, sx, sz, player.getX(), player.getZ(), 0.0)) {
+            Storms.summonTornado(ef, type, sx, sz, Wind.x(0.0f), Wind.z(0.0f), player.getX(), player.getZ(), gameTime, -1, 0.0f);
         }
         say("Суперкомірка з торнадо EF" + ef + " формується попереду. Приблизно через 3-4 хвилини всередині почнеться обертання, "
                 + "далі з'явиться диск і воронка, яка опуститься і вже не зникне. Торнадо буде десь за 700 блоків; "
