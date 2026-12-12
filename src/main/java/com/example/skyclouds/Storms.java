@@ -774,6 +774,15 @@ public final class Storms {
      * Призвати суперкомірку з торнадо заданої сили (EF 0..5). Воно обов'язково опуститься й не зникне,
      * але все одно виростає із суперкомірки. Стіна-хмара розвернута до гравця: торнадо буде метрів за 700.
      */
+    /** Оцінка сили EF за швидкістю вітру (обернена до EF_MPH), дробова. */
+    public static float efFromMph(float mph) {
+        if (mph <= EF_MPH[0]) return 0.0f;
+        for (int i = 1; i < EF_MPH.length; i++) {
+            if (mph <= EF_MPH[i]) return i - 1 + (mph - EF_MPH[i - 1]) / (EF_MPH[i] - EF_MPH[i - 1]);
+        }
+        return EF_MPH.length - 1;
+    }
+
     public static void summonTornado(int ef, double worldX, double worldZ, double windX, double windZ,
                                      double towardX, double towardZ, long gameTime) {
         summonTornado(ef, worldX, worldZ, windX, windZ, towardX, towardZ, gameTime, -1, 0.0f);
@@ -795,7 +804,9 @@ public final class Storms {
                 950.0f, 4800.0f, 16000.0f, 3000.0f, ph1, ph2, false, true, 0.16f);
         c.tor = true;
         c.torForced = true;
-        c.torEF = Mth.clamp(ef, 0, 6);
+        // EF5 може бути сильнішим за 225 миль/год (EF5+, до ~300): сила з id, однакова в усіх клієнтів
+        float u = id >= 0 ? (((id * 2654435761L) >>> 7) & 0xFFFF) / 65535.0f : (float) Math.random();
+        c.torEF = ef >= 6 ? 5.5f + 0.5f * u : (ef == 5 ? 5.0f + u * u : Mth.clamp(ef, 0, 5));
         c.torType = Mth.clamp(type, 0, 5);
         c.torReach = 1.0f;
         c.torBegin = c.form * 0.45f;

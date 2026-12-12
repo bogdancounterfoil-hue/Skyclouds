@@ -213,7 +213,7 @@ public final class ServerSide {
             if (!sl.canSeeSky(e.blockPosition())) continue;
             double gy = sl.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
                     net.minecraft.util.Mth.floor(e.getX()), net.minecraft.util.Mth.floor(e.getZ()));
-            Whirl.apply(e, k, p.cx(), p.cz(), p.rc(), reach, gy, now, 1.6);
+            Whirl.apply(e, k, Storms.efFromMph(k * 120.0f), p.cx(), p.cz(), p.rc(), reach, gy, now, 1.6);
         }
     }
 }

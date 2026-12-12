@@ -50,7 +50,7 @@ public final class VortexCommand {
                                         .then(Commands.literal("severe").executes(ctx -> summonSquall(3))))
                                 .then(Commands.literal("tornado")
                                         .executes(ctx -> summonTornado(2, 0))
-                                        .then(Commands.argument("ef", com.mojang.brigadier.arguments.IntegerArgumentType.integer(0, 6))
+                                        .then(Commands.argument("ef", com.mojang.brigadier.arguments.IntegerArgumentType.integer(0, 5))
                                                 .executes(ctx -> summonTornado(com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "ef"), 0))
                                                 .then(Commands.literal("rope").executes(ctx -> summonTornado(com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "ef"), 0)))
                                                 .then(Commands.literal("cone").executes(ctx -> summonTornado(com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "ef"), 1)))

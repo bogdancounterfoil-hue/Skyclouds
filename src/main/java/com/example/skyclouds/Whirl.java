@@ -24,7 +24,22 @@ final class Whirl {
      * @param groundY висота землі під тілом
      * @param scale   1 для гравця, більше для легших мобів
      */
-    static void apply(Entity e, double k, double cx, double cz, double rc, double reach, double groundY,
+    // висота підйому за силою торнадо EF0..EF5+: від, до (блоків над землею)
+    private static final double[] H_LO = {35.0, 67.0, 85.0, 130.0, 150.0, 170.0, 185.0};
+    private static final double[] H_HI = {45.0, 80.0, 100.0, 145.0, 165.0, 185.0, 205.0};
+
+    /** Висота підйому для сили ef (дробове EF, 5..6 це EF5+); у межах діапазону свій для кожної істоти. */
+    static double maxHeight(double ef, UUID id) {
+        double e = Math.max(0.0, Math.min(6.0, ef));
+        int i = Math.min(5, (int) e);
+        double f = e - i;
+        double lo = H_LO[i] + (H_LO[i + 1] - H_LO[i]) * f;
+        double hi = H_HI[i] + (H_HI[i + 1] - H_HI[i]) * f;
+        double u = ((id.hashCode() & 0xFFFF) / 65535.0);
+        return lo + (hi - lo) * u;
+    }
+
+    static void apply(Entity e, double k, double ef, double cx, double cz, double rc, double reach, double groundY,
                       long now, double scale) {
         UUID id = e.getUUID();
         Long until = COOL.get(id);
@@ -44,7 +59,7 @@ final class Whirl {
         double s = kk * kk * k * scale;
         double h = e.getY() - groundY;
         double capR = rc * 1.6 + 6.0;                    // зона захоплення навколо воронки
-        double hmax = 8.0 + 6.0 * Math.max(0.4, Math.min(2.4, k));   // до ~10 блоків при слабкому і ~22 при EF5
+        double hmax = maxHeight(ef, id);
 
         Vec3 v = e.getDeltaMovement();
         if (d < capR && h >= hmax * 0.9) {
@@ -65,8 +80,8 @@ final class Whirl {
         double vz = Math.max(-0.9, Math.min(0.9, v.z + nz * in + tz * tg));
         double vy = v.y;
         if (d < capR * 1.4 && h < hmax) {
-            double lift = 1.0 - d / (capR * 1.4);
-            vy = Math.min(0.55, v.y + 0.09 * s * lift + 0.03 * lift);
+            double lift = 1.0 - 0.5 * d / (capR * 1.4);
+            vy = Math.min(0.5, v.y + 0.115 + 0.09 * lift * Math.max(0.3, Math.min(1.0, s * 3.0)) * (0.6 + 0.1 * k));
         } else if (h >= hmax) {
             vy = Math.min(v.y, 0.1);
         }

@@ -114,7 +114,7 @@ final class WeatherEvents {
     /** Рідкісний великий клин: EF5, а іноді сильніший за шкалу (до ~300 миль/год). */
     private static void mega(ServerLevel level, ServerPlayer sp, Random rng) {
         double[] t = scatter(sp.getX(), sp.getZ(), rng);
-        tornado(level.getGameTime(), t, rng.nextDouble() * Math.PI * 2.0, rng.nextDouble() < 0.45 ? 6 : 5, 3);
+        tornado(level.getGameTime(), t, rng.nextDouble() * Math.PI * 2.0, rng.nextDouble() < 0.45 ? 6 : 5, 3);   // 6 тут: EF5+ з високою силою
     }
 
     private static void tornado(long tick, double[] target, double dir, int ef, int type) {

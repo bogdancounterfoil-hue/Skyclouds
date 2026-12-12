@@ -503,7 +503,7 @@ public final class TornadoEffects {
         Player pl = mc.player;
         if (!pl.isCreative() && !pl.isSpectator() && level.canSeeSky(pl.blockPosition())) {
             double gy = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, Mth.floor(pl.getX()), Mth.floor(pl.getZ()));
-            Whirl.apply(pl, Math.max(0.4, Math.min(2.4, c.torMph(time) / 120.0)), cx, cz, rc, reach, gy, now, 1.0);
+            Whirl.apply(pl, Math.max(0.4, Math.min(2.4, c.torMph(time) / 120.0)), c.efNow(time), cx, cz, rc, reach, gy, now, 1.0);
         }
         if (now % 2L != 0L) return;
         MinecraftServer server = mc.getSingleplayerServer();
@@ -527,7 +527,7 @@ public final class TornadoEffects {
                 if (e instanceof Player || !e.isAlive()) continue;
                 if (!sl.canSeeSky(e.blockPosition())) continue;
                 double gy = sl.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, Mth.floor(e.getX()), Mth.floor(e.getZ()));
-                Whirl.apply(e, Math.max(0.4, Math.min(2.4, c.torMph(ftime) / 120.0)), fcx, fcz, fr, freach, gy, sl.getGameTime(), 1.6);
+                Whirl.apply(e, Math.max(0.4, Math.min(2.4, c.torMph(ftime) / 120.0)), c.efNow(ftime), fcx, fcz, fr, freach, gy, sl.getGameTime(), 1.6);
             }
         });
     }
