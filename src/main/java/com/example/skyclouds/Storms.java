@@ -355,7 +355,8 @@ public final class Storms {
         float torBaseRadius(float time) {
             float e = efNow(time);
             float p = prog(time);
-            return (1.0f + 1.1f * e) * TYPE_SIZE[Mth.clamp(torType, 0, 5)] * (0.35f + 0.65f * smooth01(p));
+            float ts = 1.0f + (TYPE_SIZE[Mth.clamp(torType, 0, 5)] - 1.0f) * smooth01(e / 2.5f);   // усі починають вузькими, з EF0
+            return (1.0f + 1.1f * e) * ts * (0.35f + 0.65f * smooth01(p));
         }
 
         /** Висота низу стіни-хмари над рівнем хмар (від'ємне число: нижче). */
@@ -390,7 +391,7 @@ public final class Storms {
             float sp = smooth01(p);
             // до торкання зона вітру ширша й рівніша, бо вона під усім обертанням
             float rc = torBaseRadius(time) * 1.2f + 8.0f + (1.0f - sp) * (14.0f + 26.0f * rot(time));
-            float inner = 1.0f - 0.75f * sp;
+            float inner = 1.0f - 0.30f * sp;   // біля осі вітер лишається сильним: дерева впритул теж ламаються
             if (d <= rc) return peak * (inner + (1.0f - inner) * d / rc);
             return peak * (float) Math.pow(rc / d, 1.5);
         }

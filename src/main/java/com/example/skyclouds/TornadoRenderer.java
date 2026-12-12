@@ -212,7 +212,7 @@ final class TornadoRenderer {
             // тонка при формуванні, ширшає разом із набором швидкості
             float widen = 0.25f + 0.75f * Storms.smooth01(c.growFrac(time) / 0.85f);
             int ty = Mth.clamp(c.torType, 0, 5);
-            float rTop = ((4.0f + 18.0f * rot * widen) + rbase * 2.0f) * new float[]{1.0f, 1.25f, 1.3f, 1.7f, 0.95f, 1.2f}[ty];
+            float rTop = ((4.0f + 18.0f * rot * widen) + rbase * 2.0f) * Mth.lerp(Storms.smooth01(c.efNow(time) / 2.5f), 1.0f, new float[]{1.0f, 1.25f, 1.3f, 1.7f, 0.95f, 1.2f}[ty]);
             float swayX = TornadoEffects.sway(c, time, rbase, false);
             float swayZ = TornadoEffects.sway(c, time, rbase, true);
             fxTip = fx + swayX;
@@ -267,16 +267,12 @@ final class TornadoRenderer {
                     float facing = vl > 1.0e-3f
                             ? Math.abs(((float) Math.cos(base) * vx + (float) Math.sin(base) * vz) / vl) : 1.0f;
                     float face = Storms.smooth01(facing / 0.95f);
-                    // темний вугільно-сірий стовп із закрученими смугами, як на фото
-                    float streak = 0.5f + 0.5f * (float) Math.sin(ang * 6.0f + t * 16.0f)
-                            * (0.6f + 0.4f * (float) Math.sin(ang * 11.0f - t * 27.0f + 1.3f));
-                    float body = Mth.lerp(face, 0.15f, 0.36f) * (0.72f + 0.55f * streak);
-                    body *= 1.0f - 0.25f * Storms.smooth01((t - 0.25f) / 0.75f);
-                    float tone = Mth.lerp(formed, 0.30f + 0.10f * face, body);   // сірий при формуванні, темний після
-                    float edge = 0.30f + 0.70f * face;                          // м'який, рваний край силуету
+                    float body = Mth.lerp(face, 0.36f, 0.66f);
+                    body *= 1.0f - 0.28f * Storms.smooth01((t - 0.25f) / 0.75f);
+                    body += 0.012f * (float) Math.sin(ang * 2.0f + t * 5.0f);
+                    float tone = Mth.lerp(formed, 0.30f + 0.12f * face, body);   // сірий
                     float gap = ty == 5 ? 0.10f + 0.90f * Storms.smooth01(0.5f + 1.3f * (float) Math.sin(t * 22.0f + time * 0.004f + c.id)) : 1.0f;
-                    float a = gap * Mth.lerp(formed, 0.60f + 0.37f * Mth.clamp(t * 5.0f, 0.0f, 1.0f),
-                            Mth.clamp(edge * (0.85f + 0.3f * streak) * Mth.clamp(t * 6.0f + 0.4f, 0.0f, 1.0f), 0.0f, 1.0f));
+                    float a = gap * Mth.lerp(formed, 0.60f + 0.37f * Mth.clamp(t * 5.0f, 0.0f, 1.0f), 1.0f);
                     col[idx] = argb(Math.min(0.75f, tone * flash), a, 0.0f);
                 }
             }
@@ -305,7 +301,7 @@ final class TornadoRenderer {
                         qy[idx] = yTip + t * len;
                         float fall = Mth.clamp(t * 5.0f, 0.0f, 1.0f) * (1.0f - 0.5f * t);
                         float a = 0.22f * formed * fall * (0.55f + 0.45f * (float) Math.sin(ang * 3.0f + t * 8.0f));
-                        qc[idx] = argb(0.24f * flash, Math.max(0.0f, a), 0.0f);
+                        qc[idx] = argb(0.44f * flash, Math.max(0.0f, a), 0.0f);
                     }
                 }
                 fadeRows(qc, qy, sr + 1, cols, clipY);
@@ -340,7 +336,7 @@ final class TornadoRenderer {
                     pz[idx] = fzTip + (float) Math.sin(base) * rg * rf[i] * n;
                     py[idx] = yG + hf[i] * hd * (0.85f + 0.3f * (float) Math.sin(ang * 4.0f + i * 1.3f));
                     float a = 0.80f * dust * (1.0f - hf[i] * 0.88f) * (0.60f + 0.40f * (float) Math.sin(ang * 3.0f + 1.0f));
-                    col[idx] = argb(0.22f + 0.05f * hf[i], a, warm);
+                    col[idx] = argb(0.38f + 0.05f * hf[i], a, warm);
                 }
             }
             fadeRows(col, py, rows, cols, clipY);

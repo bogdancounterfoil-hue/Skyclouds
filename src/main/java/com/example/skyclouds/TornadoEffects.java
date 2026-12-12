@@ -321,7 +321,7 @@ public final class TornadoEffects {
             // у смузі, де проходить сама воронка (EF1+), поверхня стає темним ґрунтом суцільною смугою
             // ширина смуги росте разом із воронкою (на початку 1-2 блоки) і так само вужчає наприкінці
             final float coreW = Math.max(0.0f, (rs - 1.5f) / 1.6f * 1.25f);
-            final float core = (cell != null && cell.torEF >= 1 && coreW >= 0.7f) ? coreW : 0.0f;
+            final float core = (cell != null && ef >= 1.0f && coreW >= 0.7f) ? coreW : 0.0f;
             srv.execute(() -> {
                 ServerLevel sl = srv.getLevel(dim);
                 ServerDamage.scourServer(sl, fx, fz, fr, fn);
@@ -332,7 +332,7 @@ public final class TornadoEffects {
         if (ClientNet.serverHasMod) {
             // виділений сервер: просимо його зробити слід (пакети збираються й летять раз на тік)
             final float coreW2 = Math.max(0.0f, (rs - 1.5f) / 1.6f * 1.25f);
-            final float core2 = (cell != null && cell.torEF >= 1 && coreW2 >= 0.7f) ? coreW2 : 0.0f;
+            final float core2 = (cell != null && ef >= 1.0f && coreW2 >= 0.7f) ? coreW2 : 0.0f;
             if (Math.abs(cx - px) <= VIEW + 20.0 && Math.abs(cz - pz) <= VIEW + 20.0) {
                 ClientNet.queueScour(cx, cz, rs, samples, core2);
             }
