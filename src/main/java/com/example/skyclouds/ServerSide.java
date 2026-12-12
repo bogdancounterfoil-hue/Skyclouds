@@ -211,12 +211,9 @@ public final class ServerSide {
         for (LivingEntity e : sl.getEntitiesOfClass(LivingEntity.class, box)) {
             if (e instanceof Player || !e.isAlive()) continue;
             if (!sl.canSeeSky(e.blockPosition())) continue;
-            double[] f = ServerDamage.force(k, p.cx(), p.cz(), e.getX(), e.getZ(), reach);
-            if (f == null) continue;
-            net.minecraft.world.phys.Vec3 v = e.getDeltaMovement();
-            e.setDeltaMovement(Math.max(-0.9, Math.min(0.9, v.x + f[0] * 2.0)), Math.min(0.7, v.y + f[2] * 2.0),
-                    Math.max(-0.9, Math.min(0.9, v.z + f[1] * 2.0)));
-            e.hurtMarked = true;
+            double gy = sl.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+                    net.minecraft.util.Mth.floor(e.getX()), net.minecraft.util.Mth.floor(e.getZ()));
+            Whirl.apply(e, k, p.cx(), p.cz(), p.rc(), reach, gy, now, 1.6);
         }
     }
 }

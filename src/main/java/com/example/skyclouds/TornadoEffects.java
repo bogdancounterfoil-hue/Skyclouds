@@ -372,9 +372,9 @@ public final class TornadoEffects {
         float ef = Math.max(0.0f, c.efNow(time));
         float rc = c.torBaseRadius(time) * 1.2f + 8.0f + (1.0f - Storms.smooth01(c.prog(time))) * (14.0f + 26.0f * c.rot(time));
         // де ще вітер сильніший за 50 миль/год
-        float reach = Math.min(160.0f, rc * (float) Math.pow(Math.max(1.0f, peak / 50.0f), 0.6667));
-        int samples = 40 + (int) (22.0f * ef);
-        int maxRemove = 3 + (int) (3.0f * ef);
+        float reach = Math.min(200.0f, rc * (float) Math.pow(Math.max(1.0f, peak / 50.0f), 0.6667));
+        int samples = 70 + (int) (45.0f * ef);
+        int maxRemove = 4 + (int) (5.0f * ef);
         int removed = 0;
         int events = 0;
         for (int s = 0; s < samples && removed < maxRemove; s++) {
@@ -391,14 +391,16 @@ public final class TornadoEffects {
             if (!level.hasChunkAt(new BlockPos(bx, 64, bz))) continue;
             int top = level.getHeight(Heightmap.Types.MOTION_BLOCKING, bx, bz) - 1;
             if (top <= level.getMinBuildHeight()) continue;
-            int by = top - (int) (Math.random() * Math.random() * 3.0);
+            // не лише верхній блок: вікна й листя всередині крони теж (до 10 блоків униз від верху колонки)
+            int by = top - (int) (Math.random() * Math.random() * 10.0);
             BlockPos pos = new BlockPos(bx, by, bz);
             BlockState st = level.getBlockState(pos);
             if (st.isAir()) continue;
             float limit = BlockWind.threshold(st);
             if (mph < limit) continue;
             if (by < top && !exposed(level, pos)) continue;   // верхній блок колонки відкритий небу за визначенням
-            if (Math.random() > 0.6) continue;
+            // чим сильніший вітер за поріг блоку, тим певніше він зривається
+            if (Math.random() > Math.min(1.0f, 0.45f + 0.9f * (mph / Math.max(1.0f, limit) - 1.0f))) continue;
 
             boolean soft = BlockWind.isSoft(limit);
             TextureAtlasSprite sprite = null;
@@ -500,14 +502,8 @@ public final class TornadoEffects {
         float reach = 55.0f + 12.0f * Math.max(0.0f, c.efNow(time));
         Player pl = mc.player;
         if (!pl.isCreative() && !pl.isSpectator() && level.canSeeSky(pl.blockPosition())) {
-            double[] f = force(c, cx, cz, pl.getX(), pl.getZ(), time, rc, reach);
-            if (f != null) {
-                Vec3 v = pl.getDeltaMovement();
-                double vx = Math.max(-0.9, Math.min(0.9, v.x + f[0]));
-                double vz = Math.max(-0.9, Math.min(0.9, v.z + f[1]));
-                double vy = Math.min(0.7, v.y + f[2]);
-                pl.setDeltaMovement(vx, vy, vz);
-            }
+            double gy = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, Mth.floor(pl.getX()), Mth.floor(pl.getZ()));
+            Whirl.apply(pl, Math.max(0.4, Math.min(2.4, c.torMph(time) / 120.0)), cx, cz, rc, reach, gy, now, 1.0);
         }
         if (now % 2L != 0L) return;
         MinecraftServer server = mc.getSingleplayerServer();
@@ -530,12 +526,8 @@ public final class TornadoEffects {
             for (LivingEntity e : sl.getEntitiesOfClass(LivingEntity.class, box)) {
                 if (e instanceof Player || !e.isAlive()) continue;
                 if (!sl.canSeeSky(e.blockPosition())) continue;
-                double[] f = force(c, fcx, fcz, e.getX(), e.getZ(), ftime, fr, freach);
-                if (f == null) continue;
-                Vec3 v = e.getDeltaMovement();
-                e.setDeltaMovement(Math.max(-0.9, Math.min(0.9, v.x + f[0] * 2.0)), Math.min(0.7, v.y + f[2] * 2.0),
-                        Math.max(-0.9, Math.min(0.9, v.z + f[1] * 2.0)));
-                e.hurtMarked = true;
+                double gy = sl.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, Mth.floor(e.getX()), Mth.floor(e.getZ()));
+                Whirl.apply(e, Math.max(0.4, Math.min(2.4, c.torMph(ftime) / 120.0)), fcx, fcz, fr, freach, gy, sl.getGameTime(), 1.6);
             }
         });
     }
