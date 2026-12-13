@@ -1,7 +1,9 @@
 package com.example.skyclouds;
 
 import net.neoforged.bus.api.IEventBus;
+import net.neoforged.api.distmarker.Dist;
 import net.neoforged.fml.ModContainer;
+import net.neoforged.fml.loading.FMLEnvironment;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.config.ModConfig;
 
@@ -16,5 +18,7 @@ public class SkyCloudsMod {
     public SkyCloudsMod(IEventBus modBus, ModContainer container) {
         container.registerConfig(ModConfig.Type.CLIENT, CloudConfig.SPEC);
         modBus.addListener(Net::register);
+        ModBlocks.register(modBus);
+        if (FMLEnvironment.dist == Dist.CLIENT) modBus.addListener(ClientBlocks::renderers);
     }
 }

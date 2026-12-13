@@ -197,6 +197,22 @@ public final class Net {
         }
     }
 
+    /** Показання анемометра: позиція блока й рівень редстоун-сигналу 0..15. */
+    public record SensorPayload(long pos, int power) implements CustomPacketPayload {
+        public static final Type<SensorPayload> TYPE = new Type<>(loc("sensor"));
+        public static final StreamCodec<FriendlyByteBuf, SensorPayload> CODEC = StreamCodec.of(
+                (b, p) -> {
+                    b.writeLong(p.pos);
+                    b.writeVarInt(p.power);
+                },
+                b -> new SensorPayload(b.readLong(), b.readVarInt()));
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
     /** Затягування мобів торнадо: центр, радіуси й коефіцієнт сили. */
     public record PullPayload(int cell, long tick, double cx, double cz, float rc, float reach, float k, double y)
             implements CustomPacketPayload {
@@ -236,6 +252,8 @@ public final class Net {
                 (p, ctx) -> ctx.enqueueWork(() -> ServerSide.onScour(p, ctx.player())));
         r.playToServer(BlocksPayload.TYPE, BlocksPayload.CODEC,
                 (p, ctx) -> ctx.enqueueWork(() -> ServerSide.onBlocks(p, ctx.player())));
+        r.playToServer(SensorPayload.TYPE, SensorPayload.CODEC,
+                (p, ctx) -> ctx.enqueueWork(() -> ServerSide.onSensor(p, ctx.player())));
         r.playToServer(PullPayload.TYPE, PullPayload.CODEC,
                 (p, ctx) -> ctx.enqueueWork(() -> ServerSide.onPull(p, ctx.player())));
     }

@@ -178,6 +178,26 @@ public final class ServerSide {
         }
     }
 
+    static void onSensor(Net.SensorPayload p, Player player) {
+        if (!(player instanceof ServerPlayer sp) || !budget(sp)) return;
+        ServerLevel sl = sp.serverLevel();
+        BlockPos pos = BlockPos.of(p.pos());
+        if (Math.abs(pos.getX() - sp.getX()) > 64.0 || Math.abs(pos.getZ() - sp.getZ()) > 64.0) return;
+        if (!sl.hasChunkAt(pos)) return;
+        BlockState st = sl.getBlockState(pos);
+        int power = Math.max(0, Math.min(15, p.power()));
+        if (st.is(ModBlocks.ANEMOMETER.get())) {
+            if (st.getValue(AnemometerBlock.POWER) != power) {
+                sl.setBlock(pos, st.setValue(AnemometerBlock.POWER, power), 3);
+            }
+        } else if (st.is(ModBlocks.DETECTOR.get())) {
+            int v = power > 0 ? 15 : 0;
+            if (st.getValue(TornadoDetectorBlock.POWER) != v) {
+                sl.setBlock(pos, st.setValue(TornadoDetectorBlock.POWER, v), 3);
+            }
+        }
+    }
+
     static void onBlocks(Net.BlocksPayload p, Player player) {
         if (!(player instanceof ServerPlayer sp) || !budget(sp)) return;
         ServerLevel sl = sp.serverLevel();

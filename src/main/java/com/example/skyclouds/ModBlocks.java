@@ -1,0 +1,58 @@
+package com.example.skyclouds;
+
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.item.CreativeModeTabs;
+import net.minecraft.world.level.block.SoundType;
+import net.minecraft.world.level.block.entity.BlockEntityType;
+import net.minecraft.world.level.block.state.BlockBehaviour;
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.neoforge.event.BuildCreativeModeTabContentsEvent;
+import net.neoforged.neoforge.registries.DeferredBlock;
+import net.neoforged.neoforge.registries.DeferredRegister;
+
+import java.util.function.Supplier;
+
+/** Блоки мода: анемометр, детектор торнадо і сирена. */
+public final class ModBlocks {
+    private ModBlocks() {}
+
+    public static final DeferredRegister.Blocks BLOCKS = DeferredRegister.createBlocks(SkyCloudsMod.MOD_ID);
+    public static final DeferredRegister.Items ITEMS = DeferredRegister.createItems(SkyCloudsMod.MOD_ID);
+    public static final DeferredRegister<BlockEntityType<?>> BLOCK_ENTITIES =
+            DeferredRegister.create(BuiltInRegistries.BLOCK_ENTITY_TYPE, SkyCloudsMod.MOD_ID);
+
+    public static final DeferredBlock<AnemometerBlock> ANEMOMETER = BLOCKS.register("anemometer",
+            () -> new AnemometerBlock(BlockBehaviour.Properties.of().strength(1.5f).sound(SoundType.METAL).noOcclusion()));
+    public static final DeferredBlock<TornadoDetectorBlock> DETECTOR = BLOCKS.register("tornado_detector",
+            () -> new TornadoDetectorBlock(BlockBehaviour.Properties.of().strength(2.0f).sound(SoundType.METAL)));
+    public static final DeferredBlock<SirenBlock> SIREN = BLOCKS.register("siren",
+            () -> new SirenBlock(BlockBehaviour.Properties.of().strength(2.0f).sound(SoundType.METAL)));
+
+    static {
+        ITEMS.registerSimpleBlockItem(ANEMOMETER);
+        ITEMS.registerSimpleBlockItem(DETECTOR);
+        ITEMS.registerSimpleBlockItem(SIREN);
+    }
+
+    public static final Supplier<BlockEntityType<AnemometerBlockEntity>> ANEMOMETER_BE = BLOCK_ENTITIES.register(
+            "anemometer", () -> BlockEntityType.Builder.of(AnemometerBlockEntity::new, ANEMOMETER.get()).build(null));
+    public static final Supplier<BlockEntityType<DetectorBlockEntity>> DETECTOR_BE = BLOCK_ENTITIES.register(
+            "tornado_detector", () -> BlockEntityType.Builder.of(DetectorBlockEntity::new, DETECTOR.get()).build(null));
+    public static final Supplier<BlockEntityType<SirenBlockEntity>> SIREN_BE = BLOCK_ENTITIES.register(
+            "siren", () -> BlockEntityType.Builder.of(SirenBlockEntity::new, SIREN.get()).build(null));
+
+    public static void register(IEventBus bus) {
+        BLOCKS.register(bus);
+        ITEMS.register(bus);
+        BLOCK_ENTITIES.register(bus);
+        bus.addListener(ModBlocks::addCreative);
+    }
+
+    private static void addCreative(BuildCreativeModeTabContentsEvent e) {
+        if (e.getTabKey() == CreativeModeTabs.FUNCTIONAL_BLOCKS) {
+            e.accept(ANEMOMETER.get());
+            e.accept(DETECTOR.get());
+            e.accept(SIREN.get());
+        }
+    }
+}
