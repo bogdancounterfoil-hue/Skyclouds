@@ -13,6 +13,18 @@ final class ClientDebug {
                 net.minecraft.resources.ResourceLocation.fromNamespaceAndPath(SkyCloudsMod.MOD_ID, "siren")) != null;
     }
 
+    /** Діагностика звуку: чи є файл і окремий пробний запуск як звуку інтерфейсу (без позиції). */
+    static void soundTest() {
+        Minecraft mc = Minecraft.getInstance();
+        boolean file = mc.getResourceManager().getResource(
+                net.minecraft.resources.ResourceLocation.fromNamespaceAndPath(SkyCloudsMod.MOD_ID, "sounds/siren.ogg"))
+                .isPresent();
+        say("файл sounds/siren.ogg: " + (file ? "Є" : "НЕМАЄ"));
+        mc.getSoundManager().play(net.minecraft.client.resources.sounds.SimpleSoundInstance.forUI(
+                ModBlocks.SIREN_SOUND.get(), 1.0f, 1.0f));
+        say("пробний запуск як звук інтерфейсу (без позиції) виконано");
+    }
+
     static void say(String text) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player != null) mc.player.displayClientMessage(Component.literal("[Vortex] " + text), false);

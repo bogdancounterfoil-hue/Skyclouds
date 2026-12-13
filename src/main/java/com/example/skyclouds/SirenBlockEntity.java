@@ -30,6 +30,7 @@ public class SirenBlockEntity extends BlockEntity {
             if (now != alarm) {
                 ClientDebug.say("Сирена " + (now ? "УВІМКНЕНА" : "вимкнена") + (red ? " (редстоун)" : "")
                         + (tor ? " (торнадо ближче 500)" : ""));
+                if (now) ClientDebug.soundTest();
                 if (now) ClientDebug.say("звук siren у sounds.json: " + (ClientDebug.soundKnown() ? "ЗНАЙДЕНО" : "НЕ ЗНАЙДЕНО"));
             }
             alarm = now;
