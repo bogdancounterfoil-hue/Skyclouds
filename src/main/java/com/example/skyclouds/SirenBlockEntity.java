@@ -24,7 +24,14 @@ public class SirenBlockEntity extends BlockEntity {
     void clientTick(Level level, BlockPos pos) {
         long t = level.getGameTime();
         if ((t + pos.asLong()) % 20L == 0L) {
-            alarm = level.hasNeighborSignal(pos) || Sensors.tornadoNear(level, pos, 500.0f);
+            boolean red = level.hasNeighborSignal(pos);
+            boolean tor = Sensors.tornadoNear(level, pos, 500.0f);
+            boolean now = red || tor;
+            if (now != alarm) {
+                ClientDebug.say("Сирена " + (now ? "УВІМКНЕНА" : "вимкнена") + (red ? " (редстоун)" : "")
+                        + (tor ? " (торнадо ближче 500)" : ""));
+            }
+            alarm = now;
         }
         if (!alarm || t < nextPlay) return;
         nextPlay = t + PERIOD;
