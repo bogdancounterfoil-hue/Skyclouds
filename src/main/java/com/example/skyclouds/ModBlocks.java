@@ -1,6 +1,8 @@
 package com.example.skyclouds;
 
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.sounds.SoundEvent;
 import net.minecraft.world.item.CreativeModeTabs;
 import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.entity.BlockEntityType;
@@ -20,6 +22,12 @@ public final class ModBlocks {
     public static final DeferredRegister.Items ITEMS = DeferredRegister.createItems(SkyCloudsMod.MOD_ID);
     public static final DeferredRegister<BlockEntityType<?>> BLOCK_ENTITIES =
             DeferredRegister.create(BuiltInRegistries.BLOCK_ENTITY_TYPE, SkyCloudsMod.MOD_ID);
+
+    public static final DeferredRegister<SoundEvent> SOUNDS =
+            DeferredRegister.create(BuiltInRegistries.SOUND_EVENT, SkyCloudsMod.MOD_ID);
+    public static final Supplier<SoundEvent> SIREN_SOUND = SOUNDS.register("siren",
+            () -> SoundEvent.createVariableRangeEvent(
+                    ResourceLocation.fromNamespaceAndPath(SkyCloudsMod.MOD_ID, "siren")));
 
     public static final DeferredBlock<AnemometerBlock> ANEMOMETER = BLOCKS.register("anemometer",
             () -> new AnemometerBlock(BlockBehaviour.Properties.of().strength(1.5f).sound(SoundType.METAL).noOcclusion()));
@@ -45,6 +53,7 @@ public final class ModBlocks {
         BLOCKS.register(bus);
         ITEMS.register(bus);
         BLOCK_ENTITIES.register(bus);
+        SOUNDS.register(bus);
         bus.addListener(ModBlocks::addCreative);
     }
 
