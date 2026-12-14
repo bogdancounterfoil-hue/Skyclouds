@@ -44,77 +44,99 @@ final class WeatherEvents {
     static void force(ServerPlayer sp, int mode) {
         ServerLevel level = sp.serverLevel();
         Random rng = new Random(System.nanoTime());
-        if (mode == 1) mega(level, sp, rng);
-        else regular(level, sp, rng, true);
+        float clim = Climate.tornadoFactor(level, sp.getX(), sp.getZ());
+        Plan p = mode == 1 ? planMega(rng, sp.getX(), sp.getZ()) : planRegular(rng, sp.getX(), sp.getZ(), clim, true);
+        execute(level, p);
     }
 
     private static void run(ServerLevel level, long day) {
-        long seed = level.getSeed();
-        long w = Math.floorDiv(day, 15L);
-        long guaranteedDay = w * 15L + new Random(seed ^ (w * 0x2545F4914F6CDD1DL)).nextInt(15);
-        Random rng = new Random(seed * 31L + day * 0x9E3779B97F4A7C15L);
-
         List<ServerPlayer> ps = new ArrayList<>();
         for (Player p : level.players()) {
             if (p instanceof ServerPlayer sp && !sp.isSpectator()) ps.add(sp);
         }
-        if (day == guaranteedDay) pending = true;
+        long w = Math.floorDiv(day, 15L);
+        if (day == guaranteedDay(level.getSeed(), w)) pending = true;
         if (ps.isEmpty()) return;
-        ServerPlayer target = ps.get(rng.nextInt(ps.size()));
+        Plan plan = dayPlan(level.getSeed(), day, ps.size(), pending,
+                i -> new double[] {ps.get(i).getX(), ps.get(i).getZ()},
+                (x, z) -> Climate.tornadoFactor(level, x, z));
+        pending = false;
+        if (plan != null) execute(level, plan);
+    }
 
-        if (day > 0 && day % 50L == 0L && rng.nextDouble() < 0.70) {
-            mega(level, target, rng);
-            pending = false;
-            return;
+    // ------------------------------------------------------------------ план доби
+
+    /** Заплановане: kind 0 торнадо, 1 суперкомірка без торнадо, 2 шквал, 3 великий клин. */
+    record Plan(int kind, int ef, int type, int stage, double tx, double tz, double dir) {}
+
+    static long guaranteedDay(long seed, long w) {
+        return w * 15L + new Random(seed ^ (w * 0x2545F4914F6CDD1DL)).nextInt(15);
+    }
+
+    /**
+     * Що станеться в цю добу: null або план. Один і той самий код рахує і справжню подію, і прогноз,
+     * тож вони завжди збігаються. {@code pending}: гарантована подія з минулих діб ще не відбулась.
+     */
+    static Plan dayPlan(long seed, long day, int players, boolean pending, java.util.function.IntFunction<double[]> posOf,
+            java.util.function.DoubleBinaryOperator climOf) {
+        long w = Math.floorDiv(day, 15L);
+        boolean pend = pending || day == guaranteedDay(seed, w);
+        Random rng = new Random(seed * 31L + day * 0x9E3779B97F4A7C15L);
+        double[] pos = posOf.apply(rng.nextInt(Math.max(1, players)));
+        if (day > 0 && day % 50L == 0L && rng.nextDouble() < 0.70) return planMega(rng, pos[0], pos[1]);
+        if (pend) return planRegular(rng, pos[0], pos[1], (float) climOf.applyAsDouble(pos[0], pos[1]), true);
+        if (rng.nextDouble() < 0.06) {
+            return planRegular(rng, pos[0], pos[1], (float) climOf.applyAsDouble(pos[0], pos[1]), false);
         }
-        if (pending) {
-            pending = false;
-            regular(level, target, rng, true);
-            return;
-        }
-        if (rng.nextDouble() < 0.06) regular(level, target, rng, false);
+        return null;
     }
 
     // ------------------------------------------------------------------ події
 
     /** Звичайна подія: шквал, суперкомірка (з випадковим шансом на торнадо) або суперкомірка з гарантованим торнадо. */
-    private static void regular(ServerLevel level, ServerPlayer sp, Random rng, boolean guaranteed) {
-        double px = sp.getX();
-        double pz = sp.getZ();
-        float clim = Climate.tornadoFactor(level, px, pz);
+    private static Plan planRegular(Random rng, double px, double pz, float clim, boolean guaranteed) {
         double wTornado = 0.38 * clim * (guaranteed ? 1.0 : 0.6);
         double wSuper = 0.24;
         double wSquall = 0.38 * (0.6 + 0.4 * (1.0 - Math.min(1.0, clim)));
         double u = rng.nextDouble() * (wTornado + wSuper + wSquall);
         double[] t = scatter(px, pz, rng);
         double dir = rng.nextDouble() * Math.PI * 2.0;
-        long tick = level.getGameTime();
         if (u < wTornado) {
-            tornado(tick, t, dir, pickEf(rng, clim), pickType(rng));
+            return new Plan(0, pickEf(rng, clim), pickType(rng), 0, t[0], t[1], dir);
         } else if (u < wTornado + wSuper) {
             if (rng.nextDouble() < 0.35 * Math.min(1.0, clim + 0.2)) {
-                tornado(tick, t, dir, pickEf(rng, clim), pickType(rng));
-            } else {
-                double d = distance(tick, 6000.0);
-                double sx = t[0] - Math.cos(dir) * d;
-                double sz = t[1] - Math.sin(dir) * d;
-                int id = ServerSide.spawn(tick, 1, 0, sx, sz, 0.0, 0.0);
-                ServerSide.aimStorm(tick, t[0], t[1], id);
+                return new Plan(0, pickEf(rng, clim), pickType(rng), 0, t[0], t[1], dir);
             }
-        } else {
-            int stage = rng.nextDouble() < 0.6 ? 2 : 3;
-            double d = distance(tick, 6000.0);
-            double sx = t[0] - Math.cos(dir) * d;
-            double sz = t[1] - Math.sin(dir) * d;
-            int id = ServerSide.spawn(tick, 3, stage, sx, sz, Math.cos(dir), Math.sin(dir));
-            ServerSide.aimStorm(tick, t[0], t[1], id);
+            return new Plan(1, 0, 0, 0, t[0], t[1], dir);
         }
+        return new Plan(2, 0, 0, rng.nextDouble() < 0.6 ? 2 : 3, t[0], t[1], dir);
     }
 
     /** Рідкісний великий клин: EF5, а іноді сильніший за шкалу (до ~300 миль/год). */
-    private static void mega(ServerLevel level, ServerPlayer sp, Random rng) {
-        double[] t = scatter(sp.getX(), sp.getZ(), rng);
-        tornado(level.getGameTime(), t, rng.nextDouble() * Math.PI * 2.0, rng.nextDouble() < 0.45 ? 6 : 5, 3);   // 6 тут: EF5+ з високою силою
+    private static Plan planMega(Random rng, double px, double pz) {
+        double[] t = scatter(px, pz, rng);
+        double dir = rng.nextDouble() * Math.PI * 2.0;
+        return new Plan(3, rng.nextDouble() < 0.45 ? 6 : 5, 3, 0, t[0], t[1], dir);
+    }
+
+    private static void execute(ServerLevel level, Plan p) {
+        long tick = level.getGameTime();
+        double[] t = {p.tx(), p.tz()};
+        double dir = p.dir();
+        switch (p.kind()) {
+            case 0, 3 -> tornado(tick, t, dir, p.ef(), p.type());
+            case 1 -> {
+                double d = distance(tick, 6000.0);
+                int id = ServerSide.spawn(tick, 1, 0, t[0] - Math.cos(dir) * d, t[1] - Math.sin(dir) * d, 0.0, 0.0);
+                ServerSide.aimStorm(tick, t[0], t[1], id);
+            }
+            default -> {
+                double d = distance(tick, 6000.0);
+                int id = ServerSide.spawn(tick, 3, p.stage(), t[0] - Math.cos(dir) * d, t[1] - Math.sin(dir) * d,
+                        Math.cos(dir), Math.sin(dir));
+                ServerSide.aimStorm(tick, t[0], t[1], id);
+            }
+        }
     }
 
     private static void tornado(long tick, double[] target, double dir, int ef, int type) {

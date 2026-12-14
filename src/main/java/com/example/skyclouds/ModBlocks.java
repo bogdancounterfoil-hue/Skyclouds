@@ -14,7 +14,7 @@ import net.neoforged.neoforge.registries.DeferredRegister;
 
 import java.util.function.Supplier;
 
-/** Блоки мода: анемометр, детектор торнадо і сирена. */
+/** Блоки мода: анемометр, детектор торнадо, сирена і комп'ютер прогнозу. */
 public final class ModBlocks {
     private ModBlocks() {}
 
@@ -33,6 +33,8 @@ public final class ModBlocks {
             () -> new AnemometerBlock(BlockBehaviour.Properties.of().strength(1.5f).sound(SoundType.METAL).noOcclusion()));
     public static final DeferredBlock<TornadoDetectorBlock> DETECTOR = BLOCKS.register("tornado_detector",
             () -> new TornadoDetectorBlock(BlockBehaviour.Properties.of().strength(2.0f).sound(SoundType.METAL)));
+    public static final DeferredBlock<ForecastBlock> FORECAST = BLOCKS.register("forecast_computer",
+            () -> new ForecastBlock(BlockBehaviour.Properties.of().strength(2.0f).sound(SoundType.METAL)));
     public static final DeferredBlock<SirenBlock> SIREN = BLOCKS.register("siren",
             () -> new SirenBlock(BlockBehaviour.Properties.of().strength(2.0f).sound(SoundType.METAL)));
 
@@ -40,6 +42,7 @@ public final class ModBlocks {
         ITEMS.registerSimpleBlockItem(ANEMOMETER);
         ITEMS.registerSimpleBlockItem(DETECTOR);
         ITEMS.registerSimpleBlockItem(SIREN);
+        ITEMS.registerSimpleBlockItem(FORECAST);
     }
 
     public static final Supplier<BlockEntityType<AnemometerBlockEntity>> ANEMOMETER_BE = BLOCK_ENTITIES.register(
@@ -62,6 +65,7 @@ public final class ModBlocks {
             e.accept(ANEMOMETER.get());
             e.accept(DETECTOR.get());
             e.accept(SIREN.get());
+            e.accept(FORECAST.get());
         }
     }
 }
