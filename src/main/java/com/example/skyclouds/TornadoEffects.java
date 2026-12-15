@@ -254,6 +254,7 @@ public final class TornadoEffects {
             float limit = BlockWind.threshold(st);
             if (mph < limit) continue;
             if (by < top && !exposed(level, pos)) continue;
+            if (terrainSkip(st, by, top, bx, bz)) continue;
             if (Math.random() > 0.35) continue;
             if (!BlockWind.isSoft(limit) && events < 2 && Math.random() < 0.4) {
                 level.levelEvent(2001, pos, Block.getId(st));
@@ -399,6 +400,7 @@ public final class TornadoEffects {
             float limit = BlockWind.threshold(st);
             if (mph < limit) continue;
             if (by < top && !exposed(level, pos)) continue;   // верхній блок колонки відкритий небу за визначенням
+            if (terrainSkip(st, by, top, bx, bz)) continue;
             // чим сильніший вітер за поріг блоку, тим певніше він зривається
             if (Math.random() > Math.min(1.0f, 0.45f + 0.9f * (mph / Math.max(1.0f, limit) - 1.0f))) continue;
 
@@ -557,6 +559,22 @@ public final class TornadoEffects {
      * Блок відкритий вітру: поруч є повітря, з якого видно небо. Тому ґрунт під землею, стіни підземного
      * бункера та все під товстим дахом у безпеці; зривається лише зовнішня оболонка.
      */
+    private static final java.util.Set<Long> DUG = new java.util.HashSet<>();
+
+    /**
+     * Природний ґрунт торнадо не копає вглиб: порода (камінь) не зривається зовсім, а верхній шар землі
+     * лише дуже рідко (у кожній колонці щонайбільше один блок за все життя шляху). Слід робить scour.
+     */
+    private static boolean terrainSkip(BlockState st, int by, int top, int bx, int bz) {
+        if (BlockWind.isRock(st)) return true;
+        if (!BlockWind.isTopsoil(st)) return false;
+        if (by < top) return true;
+        if (Math.random() > 0.01) return true;
+        long key = ((long) bx << 32) ^ (bz & 0xFFFFFFFFL);
+        if (DUG.size() > 40000) DUG.clear();
+        return !DUG.add(key);
+    }
+
     private static boolean exposed(ClientLevel level, BlockPos pos) {
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
         for (int k = 0; k < 6; k++) {
@@ -641,7 +659,7 @@ public final class TornadoEffects {
         float dz = z - tcz;
         ANG[i] = (float) Math.atan2(dz, dx);
         RAD0[i] = Mth.sqrt(dx * dx + dz * dz);
-        ORB[i] = 2.0f + (float) Math.random() * (4.0f + c.torBaseRadius(0.0f) * 0.0f + mph * 0.03f);
+        ORB[i] = 0.9f + (float) Math.random() * 1.1f;   // множник до живого радіуса воронки (росте разом із торнадо)
         RISE[i] = 0.25f + (float) Math.random() * 0.25f + mph * 0.0015f;
         SIZE[i] = 0.30f + (float) Math.random() * 0.20f;
         YAW[i] = (float) (Math.random() * 6.28);
@@ -693,7 +711,14 @@ public final class TornadoEffects {
             float age = AGE[i];
             float blend = Storms.smooth01(age / 25.0f);
             float late = Storms.smooth01((age - LIFE[i] * 0.6f) / (LIFE[i] * 0.4f));
-            float orbit = ORB[i] + age * 0.05f + late * 25.0f;
+            float orbit;
+            if (TYPE[i] == 0) {
+                // уламки крутяться навколо справжньої воронки: радіус береться з її поточної ширини
+                float widen = 1.0f + 0.03f * Math.max(0.0f, Y[i] - SY[i]);
+                orbit = ORB[i] * (c.torBaseRadius(time) * 1.1f + 2.0f) * widen + age * 0.05f + late * 25.0f;
+            } else {
+                orbit = ORB[i] + age * 0.05f + late * 25.0f;
+            }
             float rad = Mth.lerp(blend, RAD0[i], orbit);
             ANG[i] += (0.07f + mph * 0.0011f) / (1.0f + rad * 0.04f);
             X[i] = tcx + (float) Math.cos(ANG[i]) * rad;

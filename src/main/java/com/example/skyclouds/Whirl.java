@@ -58,7 +58,7 @@ final class Whirl {
         double kk = 1.0 - d / reach;
         double s = kk * kk * k * scale;
         double h = e.getY() - groundY;
-        double capR = rc * 1.6 + 6.0;                    // зона захоплення навколо воронки
+        double capR = rc * 1.4 + 10.0 + 6.0 * Math.min(5.0, ef);   // зона захоплення росте з шириною і силою торнадо
         double hmax = maxHeight(ef, id);
 
         Vec3 v = e.getDeltaMovement();
@@ -78,9 +78,19 @@ final class Whirl {
         double tg = 0.06 * s * (1.0 + 2.0 * Math.min(1.0, h / hmax));   // вище закручує сильніше
         double vx = Math.max(-0.9, Math.min(0.9, v.x + nx * in + tx * tg));
         double vz = Math.max(-0.9, Math.min(0.9, v.z + nz * in + tz * tg));
+        if (d < capR) {
+            // у зоні захоплення не втекти: швидкість різко підтягується до руху всередину й по колу
+            double w = 0.18 + 0.30 * (1.0 - d / capR);
+            double tsp = (0.24 + 0.06 * Math.min(5.0, ef)) * (scale > 1.0 ? 1.1 : 1.0);
+            double ix = nx * 0.85 + tx * 0.55;
+            double iz = nz * 0.85 + tz * 0.55;
+            double il = Math.sqrt(ix * ix + iz * iz);
+            vx += (ix / il * tsp - vx) * w;
+            vz += (iz / il * tsp - vz) * w;
+        }
         double vy = v.y;
-        if (d < capR * 1.4 && h < hmax) {
-            double lift = 1.0 - 0.5 * d / (capR * 1.4);
+        if (d < capR && h < hmax) {
+            double lift = 1.0 - 0.5 * d / capR;
             vy = Math.min(0.5, v.y + 0.115 + 0.09 * lift * Math.max(0.3, Math.min(1.0, s * 3.0)) * (0.6 + 0.1 * k));
         } else if (h >= hmax) {
             vy = Math.min(v.y, 0.1);

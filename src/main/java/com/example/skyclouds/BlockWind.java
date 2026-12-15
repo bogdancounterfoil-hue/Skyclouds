@@ -107,6 +107,31 @@ public final class BlockWind {
     }
 
     /** Назва класу EF для швидкості вітру. */
+    private static java.util.Set<Block> topsoil;
+    private static java.util.Set<Block> rock;
+
+    private static void initTerrain() {
+        if (topsoil != null) return;
+        topsoil = new java.util.HashSet<>(java.util.Arrays.asList(Blocks.GRASS_BLOCK, Blocks.DIRT, Blocks.COARSE_DIRT,
+                Blocks.PODZOL, Blocks.MYCELIUM, Blocks.ROOTED_DIRT, Blocks.MUD, Blocks.SAND, Blocks.RED_SAND, Blocks.GRAVEL,
+                Blocks.CLAY, Blocks.SNOW, Blocks.SNOW_BLOCK));
+        rock = new java.util.HashSet<>(java.util.Arrays.asList(Blocks.STONE, Blocks.DEEPSLATE, Blocks.GRANITE,
+                Blocks.DIORITE, Blocks.ANDESITE, Blocks.TUFF, Blocks.CALCITE, Blocks.DRIPSTONE_BLOCK, Blocks.SANDSTONE,
+                Blocks.RED_SANDSTONE, Blocks.TERRACOTTA, Blocks.NETHERRACK, Blocks.END_STONE, Blocks.BEDROCK));
+    }
+
+    /** Верхній шар природного ґрунту (земля, пісок, гравій, сніг): вітер майже не зриває. */
+    public static boolean isTopsoil(BlockState st) {
+        initTerrain();
+        return topsoil.contains(st.getBlock());
+    }
+
+    /** Природна порода: вітер її не зриває зовсім (торнадо не буріть землю вглиб). */
+    public static boolean isRock(BlockState st) {
+        initTerrain();
+        return rock.contains(st.getBlock());
+    }
+
     public static String efClass(float mph) {
         if (mph < 65.0f) return "нижче EF0";
         if (mph <= 85.0f) return "EF0";

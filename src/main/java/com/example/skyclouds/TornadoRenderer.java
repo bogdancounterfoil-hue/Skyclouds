@@ -127,6 +127,13 @@ final class TornadoRenderer {
         if (yG > yb - 8.0f) yG = yb - 8.0f;
 
         float flash = 1.0f + 0.8f * c.flash;
+        // диск ховається за стовпами дощу, коли дивишся ззовні кільця дощу
+        float coreR = Math.max(12.0f, c.coreRadius(time));
+        float vdx = (float) (c.coreX(time) + ox - cam.x);
+        float vdz = (float) (c.coreZ(time) + oz - cam.z);
+        float vd = (float) Math.sqrt(vdx * vdx + vdz * vdz);
+        float shafts = Storms.smooth01((c.amp(time) - 0.25f) / 0.4f);
+        float discVis = 1.0f - shafts * (1.0f - Storms.smooth01((coreR - vd) / (coreR * 0.15f)));
         BufferBuilder bb = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
         int quads = 0;
         float fx = (float) tx;
@@ -134,7 +141,7 @@ final class TornadoRenderer {
 
         // ------------------------------------------------ диск із зубцями-пилкою
         {
-            float fade = Storms.smooth01(rot / 0.45f);   // диск проступає поступово
+            float fade = Storms.smooth01(rot / 0.45f) * discVis;   // диск проступає поступово
             float rd = (55.0f + 100.0f * Storms.smooth01(rot)) * (0.35f + 0.65f * fade) * (0.9f + 0.1f * (float) Math.sin(time * 0.01f + c.id));
             float y0 = yb - 6.0f;
             int m = TEETH * PER;
@@ -165,8 +172,7 @@ final class TornadoRenderer {
                     // темніше в центрі, світліше й прозоріше до рваного краю; сіро-синій відтінок, як у хмари
                     // колір воронки: світло-сірий, трохи темніший до центру
                     // колір і непрозорість як у нижньої хмари суперкомірки
-                    float tone = (0.31f + 0.10f * fr[f] + 0.04f * u * fr[f]) * (0.94f + 0.12f * th)
-                            + 0.02f * (float) Math.sin(ang * 5.0f + 1.7f);
+                    float tone = 0.40f;   // один колір для всього диска, трохи світліший за хмару
                     float al = fade * pt;
                     col[idx] = argbBlue(Math.min(0.7f, tone * flash), al);
                 }
@@ -186,7 +192,7 @@ final class TornadoRenderer {
                 cx2[j] = px[e];
                 cy2[j] = py[e] + 1.5f * rot;
                 cz2[j] = pz[e];
-                cc2[j] = argbBlue(0.40f * (0.94f + 0.12f * th), fade * tp(rot, th, jj / PER));
+                cc2[j] = argbBlue(0.40f * flash, fade * tp(rot, th, jj / PER));
                 float lead = 0.18f * u;       // кінчик зубця загнутий у бік обертання
                 float dx0 = px[e] - fx;
                 float dz0 = pz[e] - fz;
@@ -196,10 +202,16 @@ final class TornadoRenderer {
                 cz2[cols + j] = fz + (dx0 * sl + dz0 * cl) * 0.97f;
                 cy2[cols + j] = py[e] + 0.3f * rot - 1.2f * rot * (0.5f + 0.8f * th);   // не звисає вниз: плаский рваний край
                 // низ клаптя майже розчиняється: рваний шлейф замість твердого краю
-                cc2[cols + j] = argbBlue(0.44f + 0.04f * th, 0.0f);
+                cc2[cols + j] = argbBlue(0.40f, 0.0f);
             }
             quads += grid(bb, 2, cols, cx2, cy2, cz2, cc2);
         }
+        // диск малюємо стиснутим разом із хмарою (інакше хмара перекриє його), а воронку, пил і оболонку
+        // у справжніх відстанях: тоді торнадо не «біжить» від гравця, а відстань і паралакс правдиві
+        flush(bb, quads, k, shadeR, shadeG, shadeB, modelView, projection);
+        bb = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+        quads = 0;
+        remapFar = far;
         // ------------------------------------------------ воронка (rope)
         float fxTip = fx;
         float fzTip = fz;
@@ -343,7 +355,8 @@ final class TornadoRenderer {
             quads += grid(bb, rows, cols, px, py, pz, col);
         }
 
-        flush(bb, quads, k, shadeR, shadeG, shadeB, modelView, projection);
+        flush(bb, quads, 1.0f, shadeR, shadeG, shadeB, modelView, projection);
+        remapFar = 0.0f;
     }
 
     /**
@@ -397,6 +410,18 @@ final class TornadoRenderer {
         VertexBuffer.unbind();
     }
 
+    private static float remapFar;   // > 0: вершини стискаються радіально лише поблизу дальньої площини
+
+    private static void vertex(BufferBuilder bb, float x, float y, float z, int c) {
+        if (remapFar > 0.0f) {
+            float s = Projection.remapNear(remapFar, (float) Math.sqrt(x * x + y * y + z * z));
+            x *= s;
+            y *= s;
+            z *= s;
+        }
+        bb.addVertex(x, y, z).setColor(c);
+    }
+
     private static int grid(BufferBuilder bb, int rows, int cols, float[] px, float[] py, float[] pz, int[] col) {
         int n = 0;
         for (int i = 0; i < rows - 1; i++) {
@@ -405,10 +430,10 @@ final class TornadoRenderer {
                 int b = a + 1;
                 int cc = a + cols + 1;
                 int d = a + cols;
-                bb.addVertex(px[a], py[a], pz[a]).setColor(col[a]);
-                bb.addVertex(px[b], py[b], pz[b]).setColor(col[b]);
-                bb.addVertex(px[cc], py[cc], pz[cc]).setColor(col[cc]);
-                bb.addVertex(px[d], py[d], pz[d]).setColor(col[d]);
+                vertex(bb, px[a], py[a], pz[a], col[a]);
+                vertex(bb, px[b], py[b], pz[b], col[b]);
+                vertex(bb, px[cc], py[cc], pz[cc], col[cc]);
+                vertex(bb, px[d], py[d], pz[d], col[d]);
                 n++;
             }
         }

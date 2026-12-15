@@ -35,6 +35,18 @@ final class Projection {
         return (d0 + (dmax - d0) * x / (1.0f + x)) / d;
     }
 
+    /**
+     * Те саме радіальне стиснення, але лише в самому краю дальньої площини (від 0.80 до 0.97 її відстані):
+     * так торнадо на будь-якій видимій відстані стоїть там, де воно є насправді, і не «втікає» при наближенні.
+     */
+    static float remapNear(float far, float d) {
+        float d0 = far * 0.80f;
+        float dmax = far * 0.97f;
+        if (d <= d0 || d < 1.0e-3f) return 1.0f;
+        float x = (d - d0) / (dmax - d0);
+        return (d0 + (dmax - d0) * x / (1.0f + x)) / d;
+    }
+
     static float cellScale(float far, float centerDist, Storms.Cell c) {
         return scaleFor(far, centerDist + 1.5f * c.radius + 250.0f + (c.sup ? SupercellRenderer.TOWER : 0.0f));
     }
