@@ -8,5 +8,6 @@ final class ClientBlocks {
 
     static void renderers(EntityRenderersEvent.RegisterRenderers e) {
         e.registerBlockEntityRenderer(ModBlocks.ANEMOMETER_BE.get(), AnemometerRenderer::new);
+        e.registerBlockEntityRenderer(ModBlocks.RADAR_BE.get(), RadarRenderer::new);
     }
 }

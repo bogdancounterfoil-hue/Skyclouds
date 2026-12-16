@@ -1,0 +1,476 @@
+package com.example.skyclouds;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+
+/**
+ * Картинка радара 3x3: кольорова відбивність штормів, що її малює промінь, який обертається, плюс значки.
+ * Тут немає жодного коду Minecraft-рендера: лише масив ARGB, тому логіку можна перевіряти окремо.
+ * Північ угорі (−Z), схід праворуч (+X). Центр картинки це сам радар.
+ */
+final class RadarImage {
+    static final int N = 256;
+    static final float RANGE = 2000.0f;                 // радіус покриття, блоків
+    static final float S = 2.0f * RANGE / N;            // блоків на піксель
+    static final float PERIOD = 80.0f;                  // один оберт променя, тіків (4 с)
+    private static final float TAU = (float) (Math.PI * 2.0);
+    private static final int BUCKETS = 720;
+    private static final float C = (N - 1) * 0.5f;
+    private static final float R_PIX = RANGE / S;       // радіус кола покриття в пікселях
+
+    // таблиці пікселів: кут (за годинниковою від півночі) і радіус
+    private static final float[] ANG = new float[N * N];
+    private static final float[] RAD = new float[N * N];
+    private static final int[][] BUCKET = new int[BUCKETS][];
+
+    static {
+        int[] cnt = new int[BUCKETS];
+        for (int y = 0; y < N; y++) {
+            for (int x = 0; x < N; x++) {
+                float dx = x - C;
+                float dy = y - C;
+                float a = (float) Math.atan2(dx, -dy);
+                if (a < 0.0f) a += TAU;
+                ANG[y * N + x] = a;
+                float r = (float) Math.sqrt(dx * dx + dy * dy);
+                RAD[y * N + x] = r;
+                if (r <= R_PIX) cnt[Math.min(BUCKETS - 1, (int) (a / TAU * BUCKETS))]++;
+            }
+        }
+        for (int b = 0; b < BUCKETS; b++) BUCKET[b] = new int[cnt[b]];
+        int[] fill = new int[BUCKETS];
+        for (int i = 0; i < N * N; i++) {
+            if (RAD[i] > R_PIX) continue;
+            int b = Math.min(BUCKETS - 1, (int) (ANG[i] / TAU * BUCKETS));
+            BUCKET[b][fill[b]++] = i;
+        }
+    }
+
+    final int[] echo = new int[N * N];   // що промінь уже намалював (ARGB), 0 = порожньо
+    final int[] out = new int[N * N];    // підсумкова картинка
+    private float lastAngle = -1.0f;
+    private float lastTime = -1.0e9f;
+    private final List<float[]> marks = new ArrayList<>();   // {тип, x, y, a, b, c, d}
+    private float marksTime = -1.0e9f;
+
+    // ------------------------------------------------------------------ відстеження руху штормів
+    private static final HashMap<Integer, float[]> TRACK = new HashMap<>();   // id -> кільце {t, x, z} ×6, індекс
+    private static float trackTime = -1.0e9f;
+
+    /** Записує положення штормів (світові координати), щоб знати їхній напрям руху просто зараз. */
+    static void track(float time, double offX, double offZ) {
+        if (time < trackTime - 50.0f) TRACK.clear();
+        if (time - trackTime < 6.0f) return;
+        trackTime = time;
+        for (int i = 0; i < Storms.activeSize(); i++) {
+            Storms.Cell c = Storms.active(i);
+            float[] p = mainPos(c, time);
+            float[] h = TRACK.computeIfAbsent(c.id, k -> new float[1 + 3 * 12]);
+            int n = (int) h[0];
+            int slot = n % 12;
+            h[1 + 3 * slot] = time;
+            h[2 + 3 * slot] = (float) (p[0] + offX);
+            h[3 + 3 * slot] = (float) (p[1] + offZ);
+            h[0] = n + 1;
+        }
+        if (TRACK.size() > 200) TRACK.clear();
+    }
+
+    /** Напрям руху {x, z, швидкість на тік} за останні ~2 с, або null, якщо даних ще мало. */
+    static float[] velocity(int id, float time, double offX, double offZ, float[] now) {
+        float[] h = TRACK.get(id);
+        if (h == null) return null;
+        int n = (int) h[0];
+        if (n < 3) return null;
+        float bestT = -1.0f;
+        float bx = 0.0f;
+        float bz = 0.0f;
+        for (int k = 0; k < Math.min(n, 12); k++) {
+            int slot = ((n - 1 - k) % 12 + 12) % 12;
+            float t = h[1 + 3 * slot];
+            if (time - t > 60.0f) break;
+            bestT = t;
+            bx = h[2 + 3 * slot];
+            bz = h[3 + 3 * slot];
+        }
+        float dt = time - bestT;
+        if (bestT < 0.0f || dt < 14.0f) return null;
+        float vx = (float) ((now[0] + offX) - bx) / dt;
+        float vz = (float) ((now[1] + offZ) - bz) / dt;
+        float sp = (float) Math.sqrt(vx * vx + vz * vz);
+        if (sp < 1.0e-5f) return null;
+        return new float[] {vx / sp, vz / sp, sp};
+    }
+
+    /** Головна точка шторму в просторі хмар: торнадо, якщо воно є, інакше центр. */
+    static float[] mainPos(Storms.Cell c, float time) {
+        if (c.tor && c.prog(time) > 0.05f) return new float[] {c.torX(time), c.torZ(time)};
+        if (c.sup) return new float[] {c.coreX(time), c.coreZ(time)};
+        return new float[] {c.cx, c.cz};
+    }
+
+    // ------------------------------------------------------------------ відбивність
+    private static float hash(int x, int z, int salt) {
+        int h = x * 374761393 + z * 668265263 + salt * 1274126177;
+        h = (h ^ (h >>> 13)) * 1274126177;
+        h ^= h >>> 16;
+        return (h & 0xFFFFFF) / (float) 0xFFFFFF;
+    }
+
+    private static float noise(float x, float z, float scale, int salt) {
+        float fx = x / scale;
+        float fz = z / scale;
+        int ix = (int) Math.floor(fx);
+        int iz = (int) Math.floor(fz);
+        float tx = fx - ix;
+        float tz = fz - iz;
+        tx = tx * tx * (3.0f - 2.0f * tx);
+        tz = tz * tz * (3.0f - 2.0f * tz);
+        float a = hash(ix, iz, salt);
+        float b = hash(ix + 1, iz, salt);
+        float c = hash(ix, iz + 1, salt);
+        float d = hash(ix + 1, iz + 1, salt);
+        return (a + (b - a) * tx) + ((c + (d - c) * tx) - (a + (b - a) * tx)) * tz;
+    }
+
+    private static float scaleOf(Storms.Cell c) {
+        if (c.cy) return 0.72f;
+        if (c.sq) return c.stage >= 3 ? 0.74f : (c.stage == 2 ? 0.58f : 0.36f);
+        if (c.sup) return 0.72f;
+        return 0.44f;   // звичайна гроза: найсильніше жовте/золоте, не червоне
+    }
+
+    /** Відбивність 0..1 у точці простору хмар (xs, zs). */
+    static float reflectivity(float xs, float zs, float time) {
+        float v = 0.0f;
+        for (int i = 0; i < Storms.activeSize(); i++) {
+            Storms.Cell c = Storms.active(i);
+            float r = c.rainAt(xs, zs, time);
+            if (r > 0.004f) {
+                float n = noise(xs, zs, 70.0f, c.id) * 0.6f + noise(xs, zs, 26.0f, c.id + 7) * 0.4f;
+                float edge = r + (n - 0.5f) * 0.16f * (1.0f - r);   // рваний край
+                if (edge > 0.0f) v = Math.max(v, Math.min(0.74f, edge * scaleOf(c) * (0.85f + 0.3f * n) * 1.1f));
+            }
+            if (c.tor && c.rot(time) > 0.3f) v = Math.max(v, hook(c, xs, zs, time));
+        }
+        float h = Storms.hailAt(xs, zs, time);
+        if (h > 0.5f) {
+            float n = noise(xs, zs, 30.0f, 91);
+            if (n > 0.70f && v > 0.45f) v = Math.max(v, 0.78f + 0.2f * (n - 0.7f) / 0.3f);   // рідкі фіолетові плями граду
+        }
+        return v;
+    }
+
+    /** «Гак»: загнута смуга сильного відлуння навколо торнадо, як на справжньому радарі. */
+    private static float hook(Storms.Cell c, float xs, float zs, float time) {
+        float dx = xs - c.torX(time);
+        float dz = zs - c.torZ(time);
+        float r = (float) Math.sqrt(dx * dx + dz * dz);
+        float reach = 190.0f;
+        if (r > reach || r < 1.0f) return 0.0f;
+        float a = (float) Math.atan2(dz, dx) - c.ph2;
+        a = (float) (a - Math.floor(a / TAU) * TAU);                  // 0..2π
+        float arm = 50.0f + a * 22.0f;                                // спіраль назовні
+        float off = (r - arm) / 20.0f;
+        float w = (float) Math.exp(-off * off);
+        float fade = a > 5.4f ? 0.0f : 1.0f - Math.max(0.0f, (a - 4.4f) / 1.0f);
+        float k = Storms.smooth01((c.rot(time) - 0.3f) / 0.5f) * Storms.smooth01(c.amp(time) / 0.4f);
+        float core = r < 26.0f ? 0.25f * (1.0f - r / 26.0f) : 0.0f;
+        return Math.min(1.0f, (0.88f * w * fade + core) * k);
+    }
+
+    // колір за шкалою радара
+    private static final float[] ST = {0.05f, 0.14f, 0.28f, 0.40f, 0.52f, 0.64f, 0.76f, 0.86f, 0.95f};
+    private static final int[][] SC = {{40, 110, 125}, {30, 150, 60}, {30, 200, 40}, {232, 230, 40}, {245, 150, 25},
+            {235, 50, 25}, {160, 20, 20}, {210, 30, 170}, {240, 170, 245}};
+
+    static int color(float v) {
+        if (v < ST[0]) return 0;
+        int i = 0;
+        while (i < ST.length - 2 && v > ST[i + 1]) i++;
+        float f = Math.max(0.0f, Math.min(1.0f, (v - ST[i]) / (ST[i + 1] - ST[i])));
+        int r = (int) (SC[i][0] + (SC[i + 1][0] - SC[i][0]) * f);
+        int g = (int) (SC[i][1] + (SC[i + 1][1] - SC[i][1]) * f);
+        int b = (int) (SC[i][2] + (SC[i + 1][2] - SC[i][2]) * f);
+        return 0xFF000000 | (r << 16) | (g << 8) | b;
+    }
+
+    // ------------------------------------------------------------------ промінь
+    static float beamAngle(float time) {
+        return (time % PERIOD) / PERIOD * TAU;
+    }
+
+    /** Оновлює відлуння в секторі, який промінь пройшов від минулого кадру. rx, rz: світові координати радара. */
+    void sweep(float time, double rx, double rz, double offX, double offZ) {
+        float a = beamAngle(time);
+        float delta;
+        if (lastAngle < 0.0f || time - lastTime > PERIOD || time < lastTime) {
+            delta = TAU;   // перший кадр або довга пауза: повний оберт
+            lastAngle = a;
+        } else {
+            delta = a - lastAngle;
+            if (delta < 0.0f) delta += TAU;
+        }
+        int b0 = (int) (lastAngle / TAU * BUCKETS);
+        int nb = (int) Math.ceil(delta / TAU * BUCKETS) + 1;
+        if (nb > BUCKETS) nb = BUCKETS;
+        for (int k = 0; k < nb; k++) {
+            int[] list = BUCKET[(b0 + k) % BUCKETS];
+            for (int idx : list) {
+                int px = idx % N;
+                int py = idx / N;
+                float wx = (float) (rx + (px - C) * S);
+                float wz = (float) (rz + (py - C) * S);
+                float v = reflectivity((float) (wx - offX), (float) (wz - offZ), time);
+                echo[idx] = color(v);
+            }
+        }
+        lastAngle = a;
+        lastTime = time;
+    }
+
+    // ------------------------------------------------------------------ значки
+    private static final int[] TRI = {0xFF3CDC3C, 0xFFFAE628, 0xFFFF8C14, 0xFFF01E1E, 0xFFB432E6};   // F1..F5
+
+    /** Перераховує значки для поточного моменту (раз на кілька тіків). */
+    void marks(float time, double rx, double rz, double offX, double offZ) {
+        if (time - marksTime < 3.0f && time >= marksTime) return;
+        marksTime = time;
+        marks.clear();
+        for (int i = 0; i < Storms.activeSize(); i++) {
+            Storms.Cell c = Storms.active(i);
+            float amp = c.amp(time);
+            if (amp < 0.12f) continue;
+            float[] p = mainPos(c, time);
+            float[] v = velocity(c.id, time, offX, offZ, p);
+            float wx = (float) (p[0] + offX);
+            float wz = (float) (p[1] + offZ);
+            boolean tornado = c.tor && c.prog(time) > 0.35f;
+            boolean rotating = c.tor && !tornado && c.rot(time) > 0.45f;
+            boolean warn = tornado || (c.sup && amp > 0.4f) || (c.sq && c.stage >= 3 && amp > 0.4f);
+            // прямокутник попередження й ромб напрямку
+            if (warn && v != null) {
+                float lead = Math.max(450.0f, Math.min(1000.0f, v[2] * 2400.0f));
+                float half = tornado ? 200.0f : (c.sq ? Math.min(700.0f, c.lineHalf(time)) : 300.0f);
+                float back = 220.0f;
+                float front = lead + 160.0f;
+                marks.add(new float[] {3, wx, wz, v[0], v[1], back, front, half, tornado ? 1 : 0});
+                marks.add(new float[] {2, wx + v[0] * lead * 0.85f, wz + v[1] * lead * 0.85f, 0, 0, 0, 0, 0, 0});
+            }
+            if (tornado) {
+                // EF0 і EF1 -> F1 (зелений), EF2 -> F2 ... EF5 -> F5
+                int lv = Math.max(0, Math.min(4, (int) Math.floor(c.efNow(time)) - 1));
+                marks.add(new float[] {0, (float) (c.torX(time) + offX), (float) (c.torZ(time) + offZ), lv, 0, 0, 0, 0, 0});
+            } else if (rotating) {
+                marks.add(new float[] {1, (float) (c.torX(time) + offX), (float) (c.torZ(time) + offZ), 0, 0, 0, 0, 0, 0});
+            }
+            // блискавки: у великих штормах, місце міняється раз на ~1.5 с
+            boolean big = c.sup || c.cy || (c.sq && c.stage >= 2) || c.rate > 0.08f;
+            if (big && amp > 0.35f && c.rate > 0.0f) {
+                int slot = (int) (time / 30.0f);
+                float cr = Math.max(40.0f, c.coreRadius(time)) * 0.9f;
+                float cxw = (float) ((c.sup ? c.coreX(time) : c.cx) + offX);
+                float czw = (float) ((c.sup ? c.coreZ(time) : c.cz) + offZ);
+                for (int k = 0; k < 3; k++) {
+                    if (hash(c.id, slot, 11 + k) > 0.30f + c.rate * 1.5f) continue;
+                    float ang = hash(c.id, slot, 21 + k) * TAU;
+                    float rr = (float) Math.sqrt(hash(c.id, slot, 31 + k)) * cr;
+                    marks.add(new float[] {4, cxw + (float) Math.cos(ang) * rr, czw + (float) Math.sin(ang) * rr, 0, 0, 0, 0, 0, 0});
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ складання кадру
+    void compose(float time, double rx, double rz, double offX, double offZ) {
+        marks(time, rx, rz, offX, offZ);
+        float beam = beamAngle(time);
+        for (int i = 0; i < N * N; i++) {
+            float r = RAD[i];
+            int col = 0xFF000000;
+            int x = i % N;
+            int y = i / N;
+            if (x < 3 || y < 3 || x >= N - 3 || y >= N - 3) {
+                col = 0xFF3A3A40;                                    // рамка екрана
+            } else if (r <= R_PIX) {
+                int e = echo[i];
+                if (e != 0) {
+                    float behind = beam - ANG[i];
+                    if (behind < 0.0f) behind += TAU;
+                    float br = 1.0f - 0.30f * (behind / TAU);        // свіжіше за променем, далі тьмяніше
+                    col = scale(e, br);
+                }
+                float ring = Math.abs(r - R_PIX * 0.5f);
+                float ring2 = Math.abs(r - R_PIX * 0.999f);
+                if ((ring < 0.6f || ring2 < 0.9f) && e == 0) col = 0xFF1C3A1C;
+                if (e == 0 && (Math.abs(x - C) < 0.6f || Math.abs(y - C) < 0.6f)) col = 0xFF142814;
+            }
+            out[i] = col;
+        }
+        // промінь
+        for (int k = 0; k < 2; k++) {
+            float a = beam - k * 0.012f;
+            for (float rr = 0.0f; rr <= R_PIX; rr += 0.5f) {
+                int x = Math.round(C + (float) Math.sin(a) * rr);
+                int y = Math.round(C - (float) Math.cos(a) * rr);
+                if (x < 3 || y < 3 || x >= N - 3 || y >= N - 3) continue;
+                int i = y * N + x;
+                out[i] = blend(out[i], 0xFFB4FFB4, 0.55f);
+            }
+        }
+        // значки
+        for (float[] m : marks) {
+            float px = C + (float) ((m[1] - rx) / S);
+            float py = C + (float) ((m[2] - rz) / S);
+            if ((px - C) * (px - C) + (py - C) * (py - C) > R_PIX * R_PIX) continue;
+            switch ((int) m[0]) {
+                case 3 -> rect(px, py, m[3], m[4], m[5] / S, m[6] / S, m[7] / S, m[8] > 0.5f ? 0xFFE61E1E : 0xFFF0DC1E);
+                case 2 -> diamond(px, py, 6.5f, 0xFFFFE600);
+                case 1 -> ring(px, py, 5.0f, 0xFFFF9CF0);
+                case 4 -> bolt(px, py);
+                default -> triangle(px, py, 8.0f, TRI[(int) m[3]]);
+            }
+        }
+        // сам радар: червона крапка
+        disc(C, C, 3.4f, 0xFFFF2020);
+    }
+
+    private static int scale(int c, float k) {
+        int r = Math.min(255, (int) (((c >> 16) & 255) * k));
+        int g = Math.min(255, (int) (((c >> 8) & 255) * k));
+        int b = Math.min(255, (int) ((c & 255) * k));
+        return 0xFF000000 | (r << 16) | (g << 8) | b;
+    }
+
+    private static int blend(int a, int b, float f) {
+        int r = (int) (((a >> 16) & 255) * (1 - f) + ((b >> 16) & 255) * f);
+        int g = (int) (((a >> 8) & 255) * (1 - f) + ((b >> 8) & 255) * f);
+        int bl = (int) ((a & 255) * (1 - f) + (b & 255) * f);
+        return 0xFF000000 | (r << 16) | (g << 8) | bl;
+    }
+
+    private void put(int x, int y, int col) {
+        if (x < 3 || y < 3 || x >= N - 3 || y >= N - 3) return;
+        out[y * N + x] = col;
+    }
+
+    private void disc(float cx, float cy, float rad, int col) {
+        for (int y = (int) Math.floor(cy - rad); y <= cy + rad; y++) {
+            for (int x = (int) Math.floor(cx - rad); x <= cx + rad; x++) {
+                float dx = x - cx;
+                float dy = y - cy;
+                if (dx * dx + dy * dy <= rad * rad) put(x, y, col);
+            }
+        }
+    }
+
+    private void ring(float cx, float cy, float rad, int col) {
+        for (int y = (int) Math.floor(cy - rad - 1); y <= cy + rad + 1; y++) {
+            for (int x = (int) Math.floor(cx - rad - 1); x <= cx + rad + 1; x++) {
+                float d = (float) Math.sqrt((x - cx) * (x - cx) + (y - cy) * (y - cy));
+                if (Math.abs(d - rad) < 0.9f) put(x, y, col);
+                else if (Math.abs(d - rad) < 1.8f) put(x, y, 0xFF000000);
+            }
+        }
+    }
+
+    /** Трикутник вершиною вниз (як на радарі NWS) із чорним контуром. */
+    private void triangle(float cx, float cy, float s, int col) {
+        for (int y = (int) Math.floor(cy - s) - 1; y <= cy + s + 1; y++) {
+            for (int x = (int) Math.floor(cx - s) - 1; x <= cx + s + 1; x++) {
+                float t = (y - (cy - s * 0.8f)) / (s * 1.6f);       // 0 зверху, 1 унизу
+                float half = s * (1.0f - t);
+                float dx = Math.abs(x - cx);
+                if (t >= -0.06f && t <= 1.06f) {
+                    if (dx <= half && t >= 0.0f && t <= 1.0f) put(x, y, col);
+                    else if (dx <= half + 1.6f + (t > 0.9f ? 2.0f : 0.0f)) put(x, y, 0xFF000000);
+                }
+            }
+        }
+        // повторно заливка поверх контуру
+        for (int y = (int) Math.floor(cy - s); y <= cy + s; y++) {
+            for (int x = (int) Math.floor(cx - s); x <= cx + s; x++) {
+                float t = (y - (cy - s * 0.8f)) / (s * 1.6f);
+                float half = s * (1.0f - t) - 1.0f;
+                if (t >= 0.04f && t <= 0.92f && Math.abs(x - cx) <= half) put(x, y, col);
+            }
+        }
+    }
+
+    private void diamond(float cx, float cy, float s, int col) {
+        for (int y = (int) Math.floor(cy - s - 2); y <= cy + s + 2; y++) {
+            for (int x = (int) Math.floor(cx - s - 2); x <= cx + s + 2; x++) {
+                float d = Math.abs(x - cx) + Math.abs(y - cy);
+                if (d <= s) put(x, y, col);
+                else if (d <= s + 1.8f) put(x, y, 0xFF000000);
+            }
+        }
+    }
+
+    private static final String[] BOLT = {
+            "..XXX..",
+            ".XXX...",
+            "XXX....",
+            "XXXXXX.",
+            "...XXX.",
+            "..XXX..",
+            ".XX....",
+            "XX.....",
+    };
+
+    private void bolt(float cx, float cy) {
+        int ox = Math.round(cx) - 3;
+        int oy = Math.round(cy) - 4;
+        for (int y = -1; y <= BOLT.length; y++) {
+            for (int x = -1; x <= BOLT[0].length(); x++) {
+                boolean on = x >= 0 && y >= 0 && y < BOLT.length && x < BOLT[0].length() && BOLT[y].charAt(x) == 'X';
+                if (on) {
+                    put(ox + x, oy + y, 0xFFFFF04A);
+                } else {
+                    boolean nb = false;
+                    for (int dy = -1; dy <= 1 && !nb; dy++) {
+                        for (int dx = -1; dx <= 1 && !nb; dx++) {
+                            int xx = x + dx;
+                            int yy = y + dy;
+                            if (xx >= 0 && yy >= 0 && yy < BOLT.length && xx < BOLT[0].length() && BOLT[yy].charAt(xx) == 'X') nb = true;
+                        }
+                    }
+                    if (nb) put(ox + x, oy + y, 0xFF000000);
+                }
+            }
+        }
+    }
+
+    /** Прямокутник попередження вздовж напряму руху: від back позаду до front попереду, ширина ±half (у пікселях). */
+    private void rect(float cx, float cy, float dx, float dz, float back, float front, float half, int col) {
+        float px = -dz;   // перпендикуляр
+        float pz = dx;
+        float[][] q = {
+                {cx - dx * back - px * half, cy - dz * back - pz * half},
+                {cx + dx * front - px * half, cy + dz * front - pz * half},
+                {cx + dx * front + px * half, cy + dz * front + pz * half},
+                {cx - dx * back + px * half, cy - dz * back + pz * half}};
+        for (int i = 0; i < 4; i++) {
+            float[] a = q[i];
+            float[] b = q[(i + 1) % 4];
+            line(a[0], a[1], b[0], b[1], col);
+        }
+    }
+
+    private void line(float x0, float y0, float x1, float y1, int col) {
+        float len = (float) Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0));
+        int steps = Math.max(1, (int) Math.ceil(len * 1.5f));
+        for (int i = 0; i <= steps; i++) {
+            float t = i / (float) steps;
+            float x = x0 + (x1 - x0) * t;
+            float y = y0 + (y1 - y0) * t;
+            if ((x - C) * (x - C) + (y - C) * (y - C) > R_PIX * R_PIX) continue;
+            int ix = Math.round(x);
+            int iy = Math.round(y);
+            put(ix, iy, col);
+            put(ix + 1, iy, col);
+            put(ix, iy + 1, col);
+        }
+    }
+}

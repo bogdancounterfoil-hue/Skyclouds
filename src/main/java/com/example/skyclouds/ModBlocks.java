@@ -35,6 +35,8 @@ public final class ModBlocks {
             () -> new TornadoDetectorBlock(BlockBehaviour.Properties.of().strength(2.0f).sound(SoundType.METAL)));
     public static final DeferredBlock<ForecastBlock> FORECAST = BLOCKS.register("forecast_computer",
             () -> new ForecastBlock(BlockBehaviour.Properties.of().strength(2.0f).sound(SoundType.METAL)));
+    public static final DeferredBlock<RadarBlock> RADAR = BLOCKS.register("radar",
+            () -> new RadarBlock(BlockBehaviour.Properties.of().strength(2.0f).sound(SoundType.METAL)));
     public static final DeferredBlock<SirenBlock> SIREN = BLOCKS.register("siren",
             () -> new SirenBlock(BlockBehaviour.Properties.of().strength(2.0f).sound(SoundType.METAL)));
 
@@ -43,12 +45,15 @@ public final class ModBlocks {
         ITEMS.registerSimpleBlockItem(DETECTOR);
         ITEMS.registerSimpleBlockItem(SIREN);
         ITEMS.registerSimpleBlockItem(FORECAST);
+        ITEMS.registerSimpleBlockItem(RADAR);
     }
 
     public static final Supplier<BlockEntityType<AnemometerBlockEntity>> ANEMOMETER_BE = BLOCK_ENTITIES.register(
             "anemometer", () -> BlockEntityType.Builder.of(AnemometerBlockEntity::new, ANEMOMETER.get()).build(null));
     public static final Supplier<BlockEntityType<DetectorBlockEntity>> DETECTOR_BE = BLOCK_ENTITIES.register(
             "tornado_detector", () -> BlockEntityType.Builder.of(DetectorBlockEntity::new, DETECTOR.get()).build(null));
+    public static final Supplier<BlockEntityType<RadarBlockEntity>> RADAR_BE = BLOCK_ENTITIES.register(
+            "radar", () -> BlockEntityType.Builder.of(RadarBlockEntity::new, RADAR.get()).build(null));
     public static final Supplier<BlockEntityType<SirenBlockEntity>> SIREN_BE = BLOCK_ENTITIES.register(
             "siren", () -> BlockEntityType.Builder.of(SirenBlockEntity::new, SIREN.get()).build(null));
 
@@ -66,6 +71,7 @@ public final class ModBlocks {
             e.accept(DETECTOR.get());
             e.accept(SIREN.get());
             e.accept(FORECAST.get());
+            e.accept(RADAR.get());
         }
     }
 }
