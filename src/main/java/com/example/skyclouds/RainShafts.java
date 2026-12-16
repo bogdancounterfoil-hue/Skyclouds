@@ -134,7 +134,7 @@ final class RainShafts {
                 float d = Mth.sqrt(rx * rx + rz * rz);
                 PX[i] = rx;
                 PZ[i] = rz;
-                PK[i] = k;
+                PK[i] = Projection.remapNear(far, d);   // стовпи стоять на справжніх відстанях і не біжать за гравцем
                 PA[i] = 1.0f * strength * near(rx, rz) * (0.95f + 0.05f * h(c.id, i + s * 64, 5));
                 float dsc = descent(c.amp(time), h(c.id + s * 5, i, 21));
                 PB[i] = yTop + (groundFor((float) cam.y, groundY, d) - yTop) * dsc;

@@ -147,43 +147,84 @@ final class RadarImage {
         for (int i = 0; i < Storms.activeSize(); i++) {
             Storms.Cell c = Storms.active(i);
             float r = c.rainAt(xs, zs, time);
+            if (r > 0.0f && c.tor && c.sup) r *= 1.0f - notch(c, xs, zs, time);
             if (r > 0.004f) {
                 float n = noise(xs, zs, 70.0f, c.id) * 0.6f + noise(xs, zs, 26.0f, c.id + 7) * 0.4f;
                 float edge = r + (n - 0.5f) * 0.16f * (1.0f - r);   // рваний край
                 if (edge > 0.0f) v = Math.max(v, Math.min(0.74f, edge * scaleOf(c) * (0.85f + 0.3f * n) * 1.1f));
             }
-            if (c.tor && c.rot(time) > 0.3f) v = Math.max(v, hook(c, xs, zs, time));
+            if (c.tor && c.sup && c.rot(time) > 0.3f) v = Math.max(v, hook(c, xs, zs, time));
         }
         float h = Storms.hailAt(xs, zs, time);
         if (h > 0.5f) {
             float n = noise(xs, zs, 30.0f, 91);
-            if (n > 0.70f && v > 0.45f) v = Math.max(v, 0.78f + 0.2f * (n - 0.7f) / 0.3f);   // рідкі фіолетові плями граду
+            if (n > 0.82f && v > 0.5f) v = Math.max(v, 0.78f + 0.2f * (n - 0.82f) / 0.18f);   // рідкі фіолетові плями граду
         }
         return v;
     }
 
-    /** «Гак»: загнута смуга сильного відлуння навколо торнадо, як на справжньому радарі. */
+    /** Безехова «пазуха» за торнадо (сторона притоку): тут відлуння зникає, і гак виступає з краю шторму. */
+    private static float notch(Storms.Cell c, float xs, float zs, float time) {
+        float k1 = Storms.smooth01((c.rot(time) - 0.3f) / 0.6f);
+        if (k1 <= 0.0f) return 0.0f;
+        float tx = c.torX(time);
+        float tz = c.torZ(time);
+        float ux = tx - c.coreX(time);
+        float uz = tz - c.coreZ(time);
+        float ul = (float) Math.sqrt(ux * ux + uz * uz);
+        if (ul < 1.0f) return 0.0f;
+        ux /= ul;
+        uz /= ul;
+        float dx = xs - tx;
+        float dz = zs - tz;
+        float p = dx * ux + dz * uz;
+        float q = Math.abs(-dx * uz + dz * ux);
+        float a = Storms.smooth01((p + 30.0f) / 120.0f) * (1.0f - Storms.smooth01((q - 130.0f) / 260.0f))
+                * (1.0f - Storms.smooth01((p - 520.0f) / 300.0f));
+        return 0.95f * k1 * a;
+    }
+
+    /**
+     * «Гак»: хвіст відлуння, що тягнеться від ядра суперкомірки й закручується навколо торнадо (кінець гака),
+     * як на справжньому радарі. У сильних торнадо (EF4/EF5) ділянка, де вітер набирає швидкість, стає фіолетовою або білою.
+     */
     private static float hook(Storms.Cell c, float xs, float zs, float time) {
-        float dx = xs - c.torX(time);
-        float dz = zs - c.torZ(time);
+        float tx = c.torX(time);
+        float tz = c.torZ(time);
+        float dx = xs - tx;
+        float dz = zs - tz;
         float r = (float) Math.sqrt(dx * dx + dz * dz);
-        float reach = 190.0f;
-        if (r > reach || r < 1.0f) return 0.0f;
-        float a = (float) Math.atan2(dz, dx) - c.ph2;
-        a = (float) (a - Math.floor(a / TAU) * TAU);                  // 0..2π
-        float arm = 50.0f + a * 22.0f;                                // спіраль назовні
-        float off = (r - arm) / 20.0f;
-        float w = (float) Math.exp(-off * off);
-        float fade = a > 5.4f ? 0.0f : 1.0f - Math.max(0.0f, (a - 4.4f) / 1.0f);
-        float k = Storms.smooth01((c.rot(time) - 0.3f) / 0.5f) * Storms.smooth01(c.amp(time) / 0.4f);
-        float core = r < 26.0f ? 0.25f * (1.0f - r / 26.0f) : 0.0f;
-        return Math.min(1.0f, (0.88f * w * fade + core) * k);
+        float k1 = Storms.smooth01((c.rot(time) - 0.3f) / 0.6f) * Storms.smooth01(c.amp(time) / 0.4f);
+        if (k1 <= 0.01f || r < 1.0f || r > 640.0f) return 0.0f;
+        float ccx = c.coreX(time) - tx;
+        float ccz = c.coreZ(time) - tz;
+        float dc = (float) Math.sqrt(ccx * ccx + ccz * ccz);
+        float thc = (float) Math.atan2(ccz, ccx);                    // куди від торнадо лежить ядро
+        float sweep = 1.8f + 3.0f * k1;                              // гак «виростає» разом із обертанням
+        float r0 = Math.max(220.0f, Math.min(520.0f, dc * 2.5f));
+        float ef = c.efNow(time);
+        float rEnd = 26.0f + 6.0f * Math.min(5.0f, ef);
+        float th = (float) Math.atan2(dz, dx);
+        float delta = thc - th;                                      // кут уздовж гака проти годинникової (на карті)
+        delta = (float) (delta - Math.floor(delta / TAU) * TAU);
+        if (delta > sweep) return 0.0f;
+        float u = delta / sweep;                                     // 0 біля ядра, 1 у кінці гака
+        float rs = r0 + (rEnd - r0) * (float) Math.pow(u, 0.8f);
+        float w = 18.0f + 60.0f * (1.0f - 0.65f * u);
+        float off = (r - rs) / w;
+        float band = (float) Math.exp(-off * off) * Storms.smooth01(u / 0.15f);
+        // ділянка розгону вітру перед самим кінцем: у слабких торнадо темно-червона, у F4/F5 фіолетова чи біла
+        float mid = Storms.smooth01((u - 0.35f) / 0.2f) * (1.0f - Storms.smooth01((u - 0.9f) / 0.1f));
+        float st = Math.max(0.0f, Math.min(1.0f, (ef - 2.5f) / 2.5f));
+        float v0 = 0.62f + 0.08f * mid;
+        float v = v0 + (1.0f - v0) * st * mid;
+        return Math.min(1.0f, v * band * k1);
     }
 
     // колір за шкалою радара
-    private static final float[] ST = {0.05f, 0.14f, 0.28f, 0.40f, 0.52f, 0.64f, 0.76f, 0.86f, 0.95f};
+    private static final float[] ST = {0.05f, 0.14f, 0.28f, 0.40f, 0.52f, 0.64f, 0.76f, 0.86f, 0.95f, 1.0f};
     private static final int[][] SC = {{40, 110, 125}, {30, 150, 60}, {30, 200, 40}, {232, 230, 40}, {245, 150, 25},
-            {235, 50, 25}, {160, 20, 20}, {210, 30, 170}, {240, 170, 245}};
+            {235, 50, 25}, {160, 20, 20}, {210, 30, 170}, {240, 170, 245}, {255, 248, 255}};
 
     static int color(float v) {
         if (v < ST[0]) return 0;
@@ -231,7 +272,7 @@ final class RadarImage {
     }
 
     // ------------------------------------------------------------------ значки
-    private static final int[] TRI = {0xFF3CDC3C, 0xFFFAE628, 0xFFFF8C14, 0xFFF01E1E, 0xFFB432E6};   // F1..F5
+    private static final int[] TRI = {0xFF60A73E, 0xFFFAE128, 0xFFFF8C14, 0xFFEB1E1E, 0xFFB432E6};   // F1..F5
 
     /** Перераховує значки для поточного моменту (раз на кілька тіків). */
     void marks(float time, double rx, double rz, double offX, double offZ) {
@@ -327,9 +368,9 @@ final class RadarImage {
             switch ((int) m[0]) {
                 case 3 -> rect(px, py, m[3], m[4], m[5] / S, m[6] / S, m[7] / S, m[8] > 0.5f ? 0xFFE61E1E : 0xFFF0DC1E);
                 case 2 -> diamond(px, py, 6.5f, 0xFFFFE600);
-                case 1 -> ring(px, py, 5.0f, 0xFFFF9CF0);
+                case 1 -> spinIcon(px, py, 0xFF3CC850);
                 case 4 -> bolt(px, py);
-                default -> triangle(px, py, 8.0f, TRI[(int) m[3]]);
+                default -> triangle(px, py, 7.5f, TRI[(int) m[3]]);
             }
         }
         // сам радар: червона крапка
@@ -375,25 +416,90 @@ final class RadarImage {
         }
     }
 
-    /** Трикутник вершиною вниз (як на радарі NWS) із чорним контуром. */
+    private static boolean inTri(float px, float py, float ax, float ay, float bx, float by, float cx, float cy) {
+        float d1 = (px - bx) * (ay - by) - (ax - bx) * (py - by);
+        float d2 = (px - cx) * (by - cy) - (bx - cx) * (py - cy);
+        float d3 = (px - ax) * (cy - ay) - (cx - ax) * (py - ay);
+        boolean neg = d1 < 0 || d2 < 0 || d3 < 0;
+        boolean pos = d1 > 0 || d2 > 0 || d3 > 0;
+        return !(neg && pos);
+    }
+
+    /** Порожній трикутник вершиною вгору: товста кольорова рамка, прозорий центр (видно відлуння під ним), чорний контур зовні. */
     private void triangle(float cx, float cy, float s, int col) {
-        for (int y = (int) Math.floor(cy - s) - 1; y <= cy + s + 1; y++) {
-            for (int x = (int) Math.floor(cx - s) - 1; x <= cx + s + 1; x++) {
-                float t = (y - (cy - s * 0.8f)) / (s * 1.6f);       // 0 зверху, 1 унизу
-                float half = s * (1.0f - t);
-                float dx = Math.abs(x - cx);
-                if (t >= -0.06f && t <= 1.06f) {
-                    if (dx <= half && t >= 0.0f && t <= 1.0f) put(x, y, col);
-                    else if (dx <= half + 1.6f + (t > 0.9f ? 2.0f : 0.0f)) put(x, y, 0xFF000000);
+        float ax = cx;
+        float ay = cy - s;
+        float bx = cx - s * 1.05f;
+        float by = cy + s * 0.8f;
+        float ex = cx + s * 1.05f;
+        float gx = cx;
+        float gy = cy + s * 0.2f;                                  // центр ваги
+        float f = 0.50f;
+        float iax = gx + (ax - gx) * f;
+        float iay = gy + (ay - gy) * f;
+        float ibx = gx + (bx - gx) * f;
+        float iby = gy + (by - gy) * f;
+        float iex = gx + (ex - gx) * f;
+        int x0 = (int) Math.floor(cx - s * 1.05f) - 2;
+        int x1 = (int) Math.ceil(cx + s * 1.05f) + 2;
+        int y0 = (int) Math.floor(cy - s) - 2;
+        int y1 = (int) Math.ceil(cy + s * 0.8f) + 2;
+        for (int y = y0; y <= y1; y++) {
+            for (int x = x0; x <= x1; x++) {
+                float px = x + 0.5f;
+                float py = y + 0.5f;
+                boolean outer = inTri(px, py, ax, ay, bx, by, ex, by);
+                if (outer) {
+                    if (!inTri(px, py, iax, iay, ibx, iby, iex, iby)) put(x, y, col);
+                } else {
+                    // контур: найближчі до трикутника пікселі
+                    boolean near = false;
+                    for (int dy = -1; dy <= 1 && !near; dy++) {
+                        for (int dx = -1; dx <= 1 && !near; dx++) {
+                            if (inTri(px + dx, py + dy, ax, ay, bx, by, ex, by)) near = true;
+                        }
+                    }
+                    if (near) put(x, y, 0xFF000000);
                 }
             }
         }
-        // повторно заливка поверх контуру
-        for (int y = (int) Math.floor(cy - s); y <= cy + s; y++) {
-            for (int x = (int) Math.floor(cx - s); x <= cx + s; x++) {
-                float t = (y - (cy - s * 0.8f)) / (s * 1.6f);
-                float half = s * (1.0f - t) - 1.0f;
-                if (t >= 0.04f && t <= 0.92f && Math.abs(x - cx) <= half) put(x, y, col);
+    }
+
+    /** Значок обертання: зелені кругові стрілки проти годинникової стрілки (як циклонічне обертання), чорний контур. */
+    private void spinIcon(float cx, float cy, int col) {
+        int R = 9;
+        boolean[] m = new boolean[(2 * R + 1) * (2 * R + 1)];
+        for (int j = -R; j <= R; j++) {
+            for (int i = -R; i <= R; i++) {
+                float r = (float) Math.sqrt(i * i + j * j);
+                float u = (float) Math.toDegrees(Math.atan2(-j, i));
+                u = (u % 120.0f + 120.0f) % 120.0f;
+                float half;
+                if (u < 8.0f) continue;
+                if (u <= 92.0f) half = 1.25f;
+                else if (u <= 118.0f) half = 3.7f * (1.0f - (u - 92.0f) / 26.0f);
+                else continue;
+                if (Math.abs(r - 5.6f) <= half) m[(j + R) * (2 * R + 1) + i + R] = true;
+            }
+        }
+        int ox = Math.round(cx);
+        int oy = Math.round(cy);
+        for (int j = -R; j <= R; j++) {
+            for (int i = -R; i <= R; i++) {
+                boolean on = m[(j + R) * (2 * R + 1) + i + R];
+                if (on) {
+                    put(ox + i, oy + j, col);
+                    continue;
+                }
+                boolean nb = false;
+                for (int dy = -1; dy <= 1 && !nb; dy++) {
+                    for (int dx = -1; dx <= 1 && !nb; dx++) {
+                        int jj = j + dy;
+                        int ii = i + dx;
+                        if (ii >= -R && ii <= R && jj >= -R && jj <= R && m[(jj + R) * (2 * R + 1) + ii + R]) nb = true;
+                    }
+                }
+                if (nb) put(ox + i, oy + j, 0xFF000000);
             }
         }
     }
