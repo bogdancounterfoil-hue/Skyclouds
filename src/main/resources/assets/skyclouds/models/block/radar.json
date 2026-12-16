@@ -1,1 +1,1 @@
-{"parent":"minecraft:block/cube_all","textures":{"all":"skyclouds:block/radar"}}
+{"parent": "minecraft:block/cube", "textures": {"particle": "skyclouds:block/radar_side", "down": "skyclouds:block/radar_bottom", "up": "skyclouds:block/radar_top", "north": "skyclouds:block/radar_front", "east": "skyclouds:block/radar_side", "south": "skyclouds:block/radar_side", "west": "skyclouds:block/radar_side"}}
