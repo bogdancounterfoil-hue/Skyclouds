@@ -1,1 +1,1 @@
-{"variants":{"":{"model":"skyclouds:block/radar"}}}
+{"variants": {"facing=north": {"model": "skyclouds:block/radar"}, "facing=east": {"model": "skyclouds:block/radar", "y": 90}, "facing=south": {"model": "skyclouds:block/radar", "y": 180}, "facing=west": {"model": "skyclouds:block/radar", "y": 270}}}
