@@ -25,9 +25,9 @@ import java.util.List;
  */
 final class SupercellRenderer {
     static final float TOWER = 300.0f;   // висота башти при повному розвитку, блоків
-    private static final int NR = 56;    // кільця по висоті
-    private static final int NA = 72;    // сегменти по колу
-    private static final int REBUILD = 8;
+    private static final int NR = 84;    // кільця по висоті
+    private static final int NA = 112;    // сегменти по колу
+    private static final int REBUILD = 12;
     private static final int MAX = 3;
 
     // профіль: радіус (частка R) і висота (частка башти) опорних точок, від низу до верху
@@ -102,6 +102,9 @@ final class SupercellRenderer {
         float n1 = CloudRenderer.noise3(ca * 2.2f + s * 3.1f, sa * 2.2f + s * 2.3f, time * 0.0007f, 60 + seed);
         float n2 = CloudRenderer.noise3(ca * 5.5f + s * 11.0f, sa * 5.5f + s * 7.0f, time * 0.0012f, 80 + seed);
         float n3 = CloudRenderer.noise3(ca * 13.0f + s * 22.0f, sa * 13.0f + s * 14.0f, time * 0.0020f, 90 + seed);
+        // округлі "кулі" з гострими западинами між ними замість гладкого шуму (мильність)
+        n2 = CloudRenderer.billow(n2);
+        n3 = CloudRenderer.billow(n3);
         lumpMid = n2;
         lumpFine = n3;
 
@@ -112,7 +115,10 @@ final class SupercellRenderer {
         float tri = Math.abs(ph - (float) Math.floor(ph) - 0.5f) * 2.0f;   // 0..1
         float helix = (tri - 0.5f) * 0.10f * Storms.smooth01((yf - 0.1f) / 0.15f)
                 * (1.0f - Storms.smooth01((yf - 0.72f) / 0.12f));
-        return 1.0f + (n1 - 0.5f) * 0.34f + (n2 - 0.5f) * 0.20f * bump + (n3 - 0.5f) * 0.06f * bump + helix;
+        // яруси: горизонтальні виступи-"полиці" по башті, як у справжніх купчасто-дощових хмар
+        float tier = 0.045f * (float) Math.sin(s * 38.0f + n1 * 6.0f) * Storms.smooth01((yf - 0.12f) / 0.2f)
+                * (1.0f - Storms.smooth01((yf - 0.8f) / 0.15f));
+        return 1.0f + (n1 - 0.5f) * 0.34f + (n2 - 0.78f) * 0.34f * bump + (n3 - 0.78f) * 0.12f * bump + helix + tier;
     }
 
     /** Висота башти для даного моменту (росте під час формування). */
@@ -242,6 +248,75 @@ final class SupercellRenderer {
         return Float.NaN;
     }
 
+    private static float rnd(int i, int salt) {
+        int h = i * 374761393 + salt * 668265263;
+        h = (h ^ (h >>> 13)) * 1274126177;
+        h ^= h >>> 16;
+        return (h & 0xFFFFFF) / (float) 0xFFFFFF;
+    }
+
+    /**
+     * Фланговий ряд башт: невеликі купчасті вежі сходинками, що зменшуються від ядра до тилу
+     * (як лінія башт на південно-західному фланзі справжньої суперкомірки).
+     */
+    private static void flankTowers(BufferBuilder bb, Storms.Cell c, float time, float R, float H, float wdx, float wdz) {
+        final int ny = 10;
+        final int na = 14;
+        float gr = c.grow(time);
+        if (gr < 0.3f) return;
+        float k0 = Storms.smooth01((gr - 0.3f) / 0.5f);
+        int n = 7;
+        float[] px = new float[(ny + 1) * na];
+        float[] py = new float[(ny + 1) * na];
+        float[] pz = new float[(ny + 1) * na];
+        int[] cl = new int[(ny + 1) * na];
+        // фланг: праворуч від напрямку руху (за вітром), ряд іде по дузі в тил
+        for (int k = 0; k < n; k++) {
+            float f = (k + 0.3f + 0.4f * rnd(k, c.id)) / n;
+            float ang = (float) Math.atan2(wdz, wdx) + Mth.PI * (0.55f + 0.85f * f);
+            float dist = R * (0.80f + 0.45f * f);
+            float hgt = H * (0.30f - 0.20f * f) * (0.75f + 0.5f * rnd(k, c.id + 5)) * k0;
+            float rad = R * (0.14f - 0.05f * f) * (0.8f + 0.4f * rnd(k, c.id + 9)) * (0.5f + 0.5f * k0);
+            float cx = dist * (float) Math.cos(ang);
+            float cz = dist * (float) Math.sin(ang);
+            float y0 = 0.0f;
+            for (int r = 0; r <= ny; r++) {
+                float t = (float) r / ny;
+                float env = (float) Math.pow(Math.max(0.0f, 1.0f - Math.pow(t, 2.4f)), 0.5f);
+                env *= 0.82f + 0.18f * (float) Math.sin(t * 24.0f + k * 2.0f);
+                env *= (float) Math.sqrt(Storms.smooth01(t / 0.16f));   // закруглене дно: башта не "відкрита" знизу
+                for (int a = 0; a < na; a++) {
+                    float aa = a * (Mth.TWO_PI / na);
+                    float ca = (float) Math.cos(aa);
+                    float sa = (float) Math.sin(aa);
+                    float b1 = CloudRenderer.billow(CloudRenderer.noise3(ca * 1.6f + k * 4.1f, sa * 1.6f + t * 4.5f, time * 0.0006f, 170 + (c.id & 7)));
+                    float rr = rad * env * (0.70f + 0.40f * b1);
+                    int idx = r * na + a;
+                    px[idx] = cx + ca * rr + wdx * 0.25f * hgt * t * t;
+                    py[idx] = y0 + t * hgt;
+                    pz[idx] = cz + sa * rr + wdz * 0.25f * hgt * t * t;
+                    float dotl = ca * LX + sa * LZ;
+                    float light = Mth.clamp(0.5f + 0.5f * (0.7f * dotl * (1.0f - 0.5f * t) + LY * (0.3f + 0.7f * t)), 0.0f, 1.0f);
+                    float tone = (0.40f + 0.44f * light) * (0.82f + 0.2f * t) * (0.78f + 0.22f * b1);
+                    cl[idx] = CloudRenderer.color(Mth.clamp(tone, 0.12f, 0.92f), 1.0f);
+                }
+            }
+            for (int r = 0; r < ny; r++) {
+                for (int a = 0; a < na; a++) {
+                    int a1 = (a + 1) % na;
+                    int i0 = r * na + a;
+                    int i1 = r * na + a1;
+                    int i2 = (r + 1) * na + a1;
+                    int i3 = (r + 1) * na + a;
+                    bb.addVertex(px[i0], py[i0], pz[i0]).setColor(cl[i0]);
+                    bb.addVertex(px[i1], py[i1], pz[i1]).setColor(cl[i1]);
+                    bb.addVertex(px[i2], py[i2], pz[i2]).setColor(cl[i2]);
+                    bb.addVertex(px[i3], py[i3], pz[i3]).setColor(cl[i3]);
+                }
+            }
+        }
+    }
+
     private static void rebuild(Slot slot, Storms.Cell c, float time) {
         float R = c.curRadius(time);
         float H = towerHeight(c, time);
@@ -364,7 +439,7 @@ final class SupercellRenderer {
                 // світло: напрямок нормалі до сонця, опуклості світліші, западини темніші
                 float dot = nr * ca * LX + ny * LY + nr * sa * LZ;
                 float light = Mth.clamp(0.5f + 0.5f * dot, 0.0f, 1.0f);
-                float lump = 0.72f + 0.34f * mid + 0.22f * (fine - 0.5f);
+                float lump = 0.50f + 0.52f * mid + 0.30f * (fine - 0.78f);
                 float tone = (0.42f + 0.40f * light) * lump + 0.10f * yf;
                 // низ і "стіна" темні, верх башти й ковадла світліші, але все темніше за звичайні хмари
                 if (yf < 0.12f) tone *= 0.82f;
@@ -400,6 +475,7 @@ final class SupercellRenderer {
                 bb.addVertex(px[d], py[d], pz[d]).setColor(col[d]);
             }
         }
+        flankTowers(bb, c, time, R, H, wdx, wdz);
         MeshData mesh = bb.build();
         if (mesh == null) {
             slot.has = false;

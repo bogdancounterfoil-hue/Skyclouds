@@ -408,25 +408,27 @@ public final class CloudRenderer {
                     float hf = 0.0f;
                     float dk = 1.0f;
                     float bs = 0.93f;
+                    float crease = 1.0f;
                     if (t > 0.0f) {
                         float puff = noise3(x * pf, z * pf, time * 0.0004f, 5);
                         // м'які краї, пагорби зверху; у шторму хмари вищі й темніші
                         hf = MAX_H * (1.0f + 0.6f * s) * Storms.smooth01(t) * (0.7f + 0.6f * puff);
                         // далекі хмари вищі: здалеку видно башти, а не плаский настил
-                        hf *= 1.0f + 7.0f * Storms.smooth01((dist * cell - 300.0f) / 1500.0f);
-                        // рвані верхівки: дрібний шум розбиває гладку поверхню ("мильність")
-                        if (cell <= 4) {
-                            float rag = noise3((x * 0.8480f - z * 0.5299f) * 0.085f, (x * 0.5299f + z * 0.8480f) * 0.085f, time * 0.0006f, 21);
-                            hf *= 0.68f + 0.64f * rag;
-                        } else {
-                            float rag = noise3(x * 0.012f, z * 0.012f, time * 0.0003f, 22);
-                            hf *= 0.75f + 0.5f * rag;
-                        }
+                        hf *= 1.0f + 1.6f * Storms.smooth01((dist * cell - 300.0f) / 1500.0f);
+                        // купчасті верхівки: округлі "кулі" з гострими западинами між ними, а не шипи.
+                        // bump = півколо (0 на краях, 1 посередині клітинки шуму)
+                        float bw = cell <= 4 ? 0.050f : 0.016f;
+                        float n1 = noise3((x * 0.8480f - z * 0.5299f) * bw, (x * 0.5299f + z * 0.8480f) * bw, time * 0.0004f, 21);
+                        float n2 = noise3((x * 0.4384f + z * 0.8988f) * bw * 2.1f + 7.0f, (x * 0.8988f - z * 0.4384f) * bw * 2.1f, time * 0.0005f, 22);
+                        float b1 = billow(n1);
+                        float b2 = billow(n2);
+                        hf *= (0.50f + 0.50f * b1) * (0.82f + 0.18f * b2);
+                        crease = 0.70f + 0.30f * b1;   // западини між кулями темніші
 
                         float m = noise3(x * 0.007f, z * 0.007f, time * 0.00015f, 13);
                         float mood = Mth.clamp((m - 0.5f) * 1.8f + 0.5f, 0.0f, 1.0f);
                         float thick = Mth.clamp(hf / MAX_H, 0.0f, 1.0f);
-                        dk = (1.0f - 0.14f * mood) * (1.0f - 0.34f * s) * (0.86f + 0.26f * puff);
+                        dk = (1.0f - 0.14f * mood) * (1.0f - 0.34f * s) * (0.86f + 0.26f * puff) * crease;
                         bs = (0.93f - 0.38f * thick) * (1.0f - 0.34f * mood) * (1.0f - 0.46f * s);
                     }
                     hgt[idx] = hf;
@@ -547,6 +549,12 @@ public final class CloudRenderer {
                 }
             }
         }
+    }
+
+    /** Округла "куля" із шуму 0..1: півколо, 0 на межах, 1 посередині. */
+    static float billow(float n) {
+        float v = 2.0f * n - 1.0f;
+        return Mth.sqrt(Math.max(0.0f, 1.0f - v * v));
     }
 
     // ---------------------------------------------------------- колір

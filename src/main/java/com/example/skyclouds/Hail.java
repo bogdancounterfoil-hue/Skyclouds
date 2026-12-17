@@ -12,6 +12,7 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.util.Mth;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.level.block.IronBarsBlock;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
@@ -149,11 +150,37 @@ final class Hail {
         VertexBuffer.unbind();
     }
 
+    /** Кам'яні удари градин: біля гравця, під дахом глухіші. */
+    private static void hailSound(ClientLevel lv, double px, double py, double pz) {
+        if (level <= 0.05f || !CloudConfig.ENABLED.get()) return;
+        if (!lv.canSeeSky(BlockPos.containing(px, py, pz))) {
+            // під дахом: рідкі глухі удари по даху
+            if (Math.random() < 0.35 * level) {
+                lv.playLocalSound(px, py + 2.0, pz, ModBlocks.HAIL_SOUND.get(), SoundSource.WEATHER,
+                        0.25f + 0.35f * level, 0.65f + 0.15f * (float) Math.random(), false);
+            }
+            return;
+        }
+        // у середньому до ~3 ударів за тік при сильному граді, у випадкових точках навколо
+        float expect = 0.2f + 2.8f * level;
+        int n = (int) expect;
+        if (Math.random() < expect - n) n++;
+        for (int i = 0; i < n; i++) {
+            double ang = Math.random() * Math.PI * 2.0;
+            double r = 1.5 + Math.random() * 11.0;
+            lv.playLocalSound(px + Math.cos(ang) * r, py, pz + Math.sin(ang) * r, ModBlocks.HAIL_SOUND.get(),
+                    SoundSource.WEATHER, 0.35f + 0.55f * level * (float) Math.random(),
+                    0.85f + 0.4f * (float) Math.random(), false);
+        }
+    }
+
     @SubscribeEvent
     public static void onClientTick(ClientTickEvent.Post event) {
         Minecraft mc = Minecraft.getInstance();
         ClientLevel lv = mc.level;
-        if (lv == null || mc.player == null || mc.isPaused() || level <= 0.15f) return;
+        if (lv == null || mc.player == null || mc.isPaused()) return;
+        hailSound(lv, mc.player.getX(), mc.player.getY(), mc.player.getZ());
+        if (level <= 0.15f) return;
         if (!CloudConfig.ENABLED.get() || !CloudConfig.TORNADO_DAMAGE.get()) return;
         double px = mc.player.getX();
         double pz = mc.player.getZ();

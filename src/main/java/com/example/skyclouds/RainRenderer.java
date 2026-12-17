@@ -32,6 +32,7 @@ final class RainRenderer {
     private static final float[] GRID_BIG = new float[((2 * (RADIUS + 8)) / NODE + 5) * ((2 * (RADIUS + 8)) / NODE + 5)];
     private static VertexBuffer buffer;
     private static long lastSound = -1L;
+    private static long lastHard = -1000L;
 
     private RainRenderer() {}
 
@@ -247,6 +248,18 @@ final class RainRenderer {
         float inten = rainAt((float) cam.x, (float) cam.z, windX, windZ, time, base);
         if (inten < 0.05f) return;
         BlockPos pos = BlockPos.containing(cam.x, cam.y, cam.z);
+        // сильний вітер (або густа злива): гучні удари крапель по землі, дахах і склу
+        double lwx = Wind.localX();
+        double lwz = Wind.localZ();
+        float gust = (float) Math.sqrt(lwx * lwx + lwz * lwz) * 5.0f;
+        float strong = Math.max(Storms.smooth01((gust - 0.3f) / 0.7f), heavy * 0.9f);
+        if (strong > 0.05f && gameTime - lastHard >= 52L) {
+            lastHard = gameTime;
+            boolean open = level.canSeeSky(pos);
+            level.playLocalSound(pos, ModBlocks.RAIN_HARD_SOUND.get(), SoundSource.WEATHER,
+                    (open ? 0.35f + 1.1f * strong : 0.12f + 0.45f * strong) * Math.min(1.0f, 0.4f + inten),
+                    (open ? 1.0f : 0.8f) * (0.96f + 0.08f * (float) Math.random()), false);
+        }
         if (level.canSeeSky(pos)) {
             level.playLocalSound(pos, SoundEvents.WEATHER_RAIN_ABOVE, SoundSource.WEATHER,
                     0.1f + 0.25f * inten + 0.55f * heavy, 1.0f, false);

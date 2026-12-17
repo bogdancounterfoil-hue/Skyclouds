@@ -28,6 +28,12 @@ public final class ModBlocks {
     public static final Supplier<SoundEvent> SIREN_SOUND = SOUNDS.register("siren",
             () -> SoundEvent.createVariableRangeEvent(
                     ResourceLocation.fromNamespaceAndPath(SkyCloudsMod.MOD_ID, "siren")));
+    public static final Supplier<SoundEvent> HAIL_SOUND = SOUNDS.register("hail_hit",
+            () -> SoundEvent.createVariableRangeEvent(
+                    ResourceLocation.fromNamespaceAndPath(SkyCloudsMod.MOD_ID, "hail_hit")));
+    public static final Supplier<SoundEvent> RAIN_HARD_SOUND = SOUNDS.register("rain_hard",
+            () -> SoundEvent.createVariableRangeEvent(
+                    ResourceLocation.fromNamespaceAndPath(SkyCloudsMod.MOD_ID, "rain_hard")));
 
     public static final DeferredBlock<AnemometerBlock> ANEMOMETER = BLOCKS.register("anemometer",
             () -> new AnemometerBlock(BlockBehaviour.Properties.of().strength(1.5f).sound(SoundType.METAL).noOcclusion()));

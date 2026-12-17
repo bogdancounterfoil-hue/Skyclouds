@@ -161,7 +161,8 @@ final class HorizonRenderer {
                 // башти: на обрії хмари високі (сотні блоків), тож видно силует, а не плаский настил
                 float tower = CloudRenderer.noise3(xs * 0.0016f, zs * 0.0016f, time * 0.00025f, 41);
                 float fine = CloudRenderer.noise3(xs * 0.006f, zs * 0.006f, time * 0.0005f, 42);
-                float tall = 70.0f + 420.0f * tower * tower * (0.6f + 0.8f * fine);
+                float bl = CloudRenderer.billow(CloudRenderer.noise3(xs * 0.0035f, zs * 0.0035f, time * 0.0003f, 43));
+                float tall = 50.0f + 230.0f * tower * tower * (0.55f + 0.45f * fine) * (0.55f + 0.45f * bl);
                 jY[idx] = a * tall * (0.35f + 0.65f * Math.min(1.0f, dist / radius)) + 3.0f * a;
             }
         }

@@ -49,6 +49,10 @@ public final class CloudConfig {
             .comment("Tornadoes strip blocks near the player by wind speed (client side only) and scour grass")
             .define("tornadoDamage", true);
 
+    public static final ModConfigSpec.BooleanValue NO_VANILLA_WEATHER = B
+            .comment("Hide vanilla Minecraft rain, thunder and their sounds on the client (the mod draws its own weather)")
+            .define("removeVanillaWeather", true);
+
     public static final ModConfigSpec.BooleanValue RAIN = B
             .comment("Draw rain (and play rain sound) under storm clouds")
             .define("rain", true);

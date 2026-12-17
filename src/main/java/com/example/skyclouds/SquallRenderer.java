@@ -26,8 +26,17 @@ final class SquallRenderer {
     private static final int NU = 130;       // сегментів уздовж лінії
     private static final int M = 9;          // точок упоперек на низ і верх
     private static final int K = 2 * M + 2;  // точок у контурі
-    private static final int REBUILD = 10;
+    private static final int REBUILD = 14;
     private static final int MAX = 2;
+
+    // вежі (купчасто-дощові башти) і ковадло над лінією шквалу, стадії 2-3
+    private static final int MAXT = 28;      // найбільше башт
+    private static final int NYT = 12;       // кілець по висоті башти
+    private static final int NAT = 18;       // точок по колу башти
+    private static final int NUA = 44;       // ковадло: сегментів уздовж лінії
+    private static final int NVA = 9;        // ковадло: сегментів упоперек
+    private static final int TV = MAXT * (NYT + 1) * NAT;    // вершин у баштах
+    private static final int AV = (NUA + 1) * (NVA + 1);     // вершин в одній поверхні ковадла
 
     private static final float LX = 0.367f;
     private static final float LY = 0.892f;
@@ -39,6 +48,12 @@ final class SquallRenderer {
         float[] py = new float[(NU + 1) * K];
         float[] pz = new float[(NU + 1) * K];
         int[] col = new int[(NU + 1) * K];
+        float[] ex = new float[TV + 2 * AV];
+        float[] ey = new float[TV + 2 * AV];
+        float[] ez = new float[TV + 2 * AV];
+        int[] ec = new int[TV + 2 * AV];
+        int towers;          // скільки башт побудовано
+        boolean anvil;       // чи є ковадло
         long built = Long.MIN_VALUE;
         boolean has;
     }
@@ -187,6 +202,7 @@ final class SquallRenderer {
                     quads++;
                 }
             }
+            quads += drawTowers(bb, slot, bx, by, bz, far);
         }
         if (quads == 0) return;
         MeshData mesh = bb.build();
@@ -212,6 +228,151 @@ final class SquallRenderer {
         bb.addVertex(x * k, y * k, z * k).setColor(s.col[i]);
     }
 
+    private static void evert(BufferBuilder bb, Slot s, int i, float bx, float by, float bz, float far) {
+        float x = bx + s.ex[i];
+        float y = by + s.ey[i];
+        float z = bz + s.ez[i];
+        float d = Mth.sqrt(x * x + y * y + z * z);
+        float k = Projection.remapScale(far, d);
+        bb.addVertex(x * k, y * k, z * k).setColor(s.ec[i]);
+    }
+
+    private static int drawTowers(BufferBuilder bb, Slot s, float bx, float by, float bz, float far) {
+        int q = 0;
+        for (int t = 0; t < s.towers; t++) {
+            int b0 = t * (NYT + 1) * NAT;
+            for (int r = 0; r < NYT; r++) {
+                for (int a = 0; a < NAT; a++) {
+                    int a1 = (a + 1) % NAT;
+                    evert(bb, s, b0 + r * NAT + a, bx, by, bz, far);
+                    evert(bb, s, b0 + r * NAT + a1, bx, by, bz, far);
+                    evert(bb, s, b0 + (r + 1) * NAT + a1, bx, by, bz, far);
+                    evert(bb, s, b0 + (r + 1) * NAT + a, bx, by, bz, far);
+                    q++;
+                }
+            }
+        }
+        if (s.anvil) {
+            for (int surf = 0; surf < 2; surf++) {
+                int b0 = TV + surf * AV;
+                for (int i = 0; i < NUA; i++) {
+                    for (int j = 0; j < NVA; j++) {
+                        int a = b0 + i * (NVA + 1) + j;
+                        evert(bb, s, a, bx, by, bz, far);
+                        evert(bb, s, a + 1, bx, by, bz, far);
+                        evert(bb, s, a + NVA + 2, bx, by, bz, far);
+                        evert(bb, s, a + NVA + 1, bx, by, bz, far);
+                        q++;
+                    }
+                }
+            }
+        }
+        return q;
+    }
+
+    private static float rn(int i, int salt) {
+        int h = i * 374761393 + salt * 668265263;
+        h = (h ^ (h >>> 13)) * 1274126177;
+        h ^= h >>> 16;
+        return (h & 0xFFFFFF) / (float) 0xFFFFFF;
+    }
+
+    /**
+     * Верхня частина зрілого шквалу: ряд купчасто-дощових башт з "цвітною капустою" і ковадло, що розтікається
+     * над ними. Стадія 2: нижчі башти й тонше ковадло; стадія 3: високі башти, що пробивають ковадло.
+     */
+    private static void buildTowers(Slot s, Storms.Cell c, float time, float lh, float w) {
+        s.towers = 0;
+        s.anvil = false;
+        if (c.stage < 2) return;
+        float sf = (c.stage >= 3 ? 1.0f : 0.62f) * Storms.smooth01((c.grow(time) - 0.25f) / 0.6f);
+        if (sf <= 0.02f) return;
+        boolean big = c.stage >= 3;
+        int nT = big ? MAXT : 16;
+        float anvilH = (big ? 300.0f : 190.0f) * sf;
+        float wb = w * 1.7f;
+        for (int k = 0; k < nT; k++) {
+            float uu = -lh * 0.86f + 1.72f * lh * (k + 0.5f + 0.7f * (rn(k, c.id) - 0.5f)) / nT;
+            float e = 1.0f - Math.abs(uu) / lh;
+            float edge = Storms.smooth01(e / 0.30f);
+            float pick = rn(k, c.id + 91);
+            float hgt = (big ? 130.0f + 250.0f * pick * pick : 70.0f + 110.0f * pick * pick) * sf;
+            // найвищі башти пробивають ковадло: "купол над ковадлом"
+            if (big && pick > 0.82f) hgt = anvilH + 30.0f + 55.0f * (pick - 0.82f) / 0.18f * sf;
+            hgt *= 0.35f + 0.65f * edge;
+            if (hgt < 25.0f) continue;
+            float rad = (48.0f + 85.0f * rn(k, c.id + 17)) * (big ? 1.0f : 0.8f) * (0.5f + 0.5f * edge);
+            float vv = -w * (0.05f + 0.55f * rn(k, c.id + 53));
+            float y0 = 26.0f * edge + 4.0f;
+            int b0 = s.towers * (NYT + 1) * NAT;
+            for (int r = 0; r <= NYT; r++) {
+                float t = (float) r / NYT;
+                // профіль: широка основа, куполоподібний верх (півколо до кінчика)
+                float env = (float) Math.pow(Math.max(0.0f, 1.0f - Math.pow(t, 2.6f)), 0.5f);
+                env *= 0.80f + 0.20f * (float) Math.sin(t * 27.0f + k * 1.7f);   // яруси-горби
+                float lean = -0.20f * hgt * t * t;     // нахил назад за напрямком руху лінії
+                for (int a = 0; a < NAT; a++) {
+                    float ang = a * (Mth.TWO_PI / NAT);
+                    float ca = (float) Math.cos(ang);
+                    float sa = (float) Math.sin(ang);
+                    float n1 = CloudRenderer.noise3(ca * 1.5f + k * 5.3f, sa * 1.5f + t * 5.0f, time * 0.0005f, 150);
+                    float n2 = CloudRenderer.noise3(ca * 3.2f + k * 2.1f, sa * 3.2f + t * 9.0f, time * 0.0008f, 151);
+                    float b1 = CloudRenderer.billow(n1);
+                    float rr = rad * env * (0.72f + 0.36f * b1 + 0.18f * (n2 - 0.5f));
+                    float lu = uu + ca * rr;                 // у локальних координатах лінії
+                    float lv = vv + lean + sa * rr;
+                    int idx = b0 + r * NAT + a;
+                    float y = y0 + t * hgt;
+                    s.ex[idx] = lu * -c.nz + lv * c.nx;
+                    s.ey[idx] = y;
+                    s.ez[idx] = lu * c.nx + lv * c.nz;
+                    // світло: нормаль у площині лінії, нахил до верху
+                    float wx2 = ca * -c.nz + sa * c.nx;      // горизонтальна нормаль у світі
+                    float wz2 = ca * c.nx + sa * c.nz;
+                    float dotl = wx2 * LX + wz2 * LZ;
+                    float light = Mth.clamp(0.5f + 0.5f * (0.75f * dotl * (1.0f - 0.5f * t) + LY * (0.25f + 0.75f * t)), 0.0f, 1.0f);
+                    float tone = (0.44f + 0.50f * light) * (0.80f + 0.22f * t) * (0.80f + 0.20f * b1);
+                    if (c.stage <= 1) tone = 0.9f;
+                    float al = Storms.smooth01(t / 0.10f);
+                    s.ec[idx] = CloudRenderer.color(Mth.clamp(tone, 0.2f, 0.99f), al);
+                }
+            }
+            s.towers++;
+        }
+        if (s.towers == 0) return;
+        // ковадло: плоский лист, що розтікається за вітром (вперед і назад над баштами), з тонкими волокнистими краями
+        s.anvil = true;
+        float vMin = -wb * 1.9f;
+        float vMax = w * (big ? 2.2f : 1.4f);
+        float uMax = lh * 1.02f;
+        for (int i = 0; i <= NUA; i++) {
+            float u = -uMax + 2.0f * uMax * i / NUA;
+            float eu = Storms.smooth01((1.0f - Math.abs(u) / uMax) / 0.16f);
+            for (int j = 0; j <= NVA; j++) {
+                float f = (float) j / NVA;
+                float v = Mth.lerp(f, vMin, vMax);
+                float ev = Storms.smooth01(Math.min(f, 1.0f - f) / 0.22f);
+                float ea = (float) Math.sqrt(eu * ev);
+                float n1 = CloudRenderer.billow(CloudRenderer.noise3(u * 0.020f + c.id, v * 0.020f, time * 0.0003f, 160));
+                float n2 = CloudRenderer.noise3(u * 0.06f + c.id * 3.0f, v * 0.06f, time * 0.0004f, 161);
+                float thick = (7.0f + 16.0f * n1) * ea * sf;
+                float yTop = anvilH + 5.0f * n1 * ea + 2.0f * (n2 - 0.5f);
+                float yBot = yTop - thick - 6.0f * Math.max(0.0f, n2 - 0.55f) * ea;   // мамати: пухирі вниз
+                float al = (float) Math.pow(ea, 0.8f) * 0.92f * (big ? 1.0f : 0.85f);
+                int ti = TV + i * (NVA + 1) + j;
+                int bi = TV + AV + i * (NVA + 1) + j;
+                float x = u * -c.nz + v * c.nx;
+                float z = u * c.nx + v * c.nz;
+                s.ex[ti] = x; s.ey[ti] = yTop; s.ez[ti] = z;
+                s.ex[bi] = x; s.ey[bi] = yBot; s.ez[bi] = z;
+                float topTone = 0.90f + 0.08f * n1 - 0.10f * (1.0f - ea);
+                float botTone = 0.60f + 0.16f * (1.0f - n1) + 0.18f * (1.0f - ea);   // низ у тіні, до країв світлішає
+                s.ec[ti] = CloudRenderer.color(Mth.clamp(topTone, 0.3f, 0.99f), al);
+                s.ec[bi] = CloudRenderer.color(Mth.clamp(botTone, 0.3f, 0.95f), al);
+            }
+        }
+    }
+
     private static double d2(Storms.Cell c, Vec3 cam, double ox, double oz) {
         double dx = c.cx + ox - cam.x;
         double dz = c.cz + oz - cam.z;
@@ -222,6 +383,7 @@ final class SquallRenderer {
         float lh = c.lineHalf(time);
         float w = c.lineDepth(time);
         float stageLight = c.stage <= 1 ? 1.12f : 1.0f;
+        buildTowers(s, c, time, lh, w);
         for (int k = 0; k <= NU; k++) {
             float u = -lh + 2.0f * lh * k / NU;
             ring(c, time, u, lh, w);

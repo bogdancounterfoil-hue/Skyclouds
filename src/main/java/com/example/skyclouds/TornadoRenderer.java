@@ -126,7 +126,17 @@ final class TornadoRenderer {
         float yG = (float) (TornadoEffects.groundY(c, cam) - cam.y);       // земля під торнадо
         if (yG > yb - 8.0f) yG = yb - 8.0f;
 
-        float flash = 1.0f + 0.8f * c.flash;
+        // блискавка всередині торнадо: власні спалахи зсередини воронки (раз на ~1.5-3 с, здвоєні) плюс відблиск розрядів поруч
+        float iph = time * 0.0105f + c.id * 0.37f;
+        float ifr = iph - (float) Math.floor(iph);
+        float ipulse = ifr < 0.12f ? (float) Math.sin(ifr / 0.12f * Mth.PI) * (0.65f + 0.35f * (float) Math.sin(time * 2.1f)) : 0.0f;
+        float jph = time * 0.0163f + c.id * 0.71f;
+        float jfr = jph - (float) Math.floor(jph);
+        float jpulse = jfr < 0.07f ? (float) Math.sin(jfr / 0.07f * Mth.PI) * 0.6f : 0.0f;
+        float inner = Math.max(ipulse, jpulse) * Mth.clamp(c.torEF / 3.0f, 0.25f, 1.0f) * (CloudConfig.LIGHTNING.get() ? 1.0f : 0.0f);
+        float glow = Math.max(c.flash, inner);
+        float flash = 1.0f + 0.8f * c.flash + 1.5f * inner;
+        float capUp = 0.28f * glow;
         // диск ховається за стовпами дощу, коли дивишся ззовні кільця дощу
         float coreR = Math.max(12.0f, c.coreRadius(time));
         float vdx = (float) (c.coreX(time) + ox - cam.x);
@@ -175,7 +185,7 @@ final class TornadoRenderer {
                     // колір і непрозорість як у нижньої хмари суперкомірки
                     float tone = 0.40f;   // один колір для всього диска, трохи світліший за хмару
                     float al = fade * pt;
-                    col[idx] = argbBlue(Math.min(0.7f, tone * flash), al);
+                    col[idx] = argbBlue(Math.min(0.7f + capUp, tone * flash), al);
                 }
             }
             quads += grid(bb, 3, cols, px, py, pz, col);
@@ -289,7 +299,7 @@ final class TornadoRenderer {
                     float tone = Mth.lerp(formed, 0.30f + 0.12f * face, body);   // сірий
                     float gap = ty == 5 ? 0.10f + 0.90f * Storms.smooth01(0.5f + 1.3f * (float) Math.sin(t * 22.0f + time * 0.004f + c.id)) : 1.0f;
                     float a = gap * Mth.lerp(formed, 0.60f + 0.37f * Mth.clamp(t * 5.0f, 0.0f, 1.0f), 1.0f);
-                    col[idx] = argb(Math.min(0.75f, tone * flash), a, 0.0f);
+                    col[idx] = argb(Math.min(0.75f + capUp, tone * flash), a, 0.0f);
                 }
             }
             fadeRows(col, py, RINGS + 1, cols, clipY);
