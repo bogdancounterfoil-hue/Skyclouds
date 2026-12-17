@@ -141,8 +141,9 @@ final class TornadoRenderer {
 
         // ------------------------------------------------ диск із зубцями-пилкою
         {
-            float fade = Storms.smooth01(rot / 0.45f) * discVis;   // диск проступає поступово
-            float rd = (55.0f + 100.0f * Storms.smooth01(rot)) * (0.35f + 0.65f * fade) * (0.9f + 0.1f * (float) Math.sin(time * 0.01f + c.id));
+            float discT = Storms.smooth01((rot - 0.35f) / 0.65f);          // диск з'являється пізно: коли стовпи дощу вже давно опустилися
+            float fade = discT * discVis;   // диск проступає поступово
+            float rd = (55.0f + 100.0f * discT) * (0.35f + 0.65f * fade) * (0.9f + 0.1f * (float) Math.sin(time * 0.01f + c.id));
             float y0 = yb - 6.0f;
             int m = TEETH * PER;
             int cols = m + 1;
@@ -157,7 +158,7 @@ final class TornadoRenderer {
                     int tooth = jj / PER;
                     float u = (jj % PER) / (float) PER;                     // 0..1 вздовж зубця
                     float th = toothRnd(tooth, c.id);                       // кожен зубець трохи інший
-                    float pt = tp(rot, th, tooth);                          // зубці проступають по черзі, а не всі разом
+                    float pt = tp(discT, th, tooth);                          // зубці проступають по черзі, а не всі разом
                     float ang = jj * (Mth.TWO_PI / m) + spin * 1.3f;
                     // повільний підйом і різкий спад: зубці нахилені, як у пилки, у бік обертання
                     float edge = rd * (0.30f + 0.70f * pt) * (0.74f + 0.26f * u) * (0.82f + 0.30f * th)
@@ -192,7 +193,7 @@ final class TornadoRenderer {
                 cx2[j] = px[e];
                 cy2[j] = py[e] + 1.5f * rot;
                 cz2[j] = pz[e];
-                cc2[j] = argbBlue(0.40f * flash, fade * tp(rot, th, jj / PER));
+                cc2[j] = argbBlue(0.40f * flash, fade * tp(discT, th, jj / PER));
                 float lead = 0.18f * u;       // кінчик зубця загнутий у бік обертання
                 float dx0 = px[e] - fx;
                 float dz0 = pz[e] - fz;
@@ -212,6 +213,9 @@ final class TornadoRenderer {
         bb = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
         quads = 0;
         remapFar = far;
+        remapK = k;
+        remapYG = yG;
+        remapYB = yb;
         // ------------------------------------------------ воронка (rope)
         float fxTip = fx;
         float fzTip = fz;
@@ -412,9 +416,19 @@ final class TornadoRenderer {
 
     private static float remapFar;   // > 0: вершини стискаються радіально лише поблизу дальньої площини
 
+    private static float remapK = 1.0f;     // стиснення хмари цієї клітини
+    private static float remapYG;           // земля під торнадо щодо камери
+    private static float remapYB;           // низ стіни-хмари щодо камери
+
     private static void vertex(BufferBuilder bb, float x, float y, float z, int c) {
         if (remapFar > 0.0f) {
             float s = Projection.remapNear(remapFar, (float) Math.sqrt(x * x + y * y + z * z));
+            // низ стоїть на справжньому місці, а верх плавно переходить у той самий масштаб, що й хмара з диском:
+            // тоді воронка входить у диск без обриву й не ховається за ним
+            float span = Math.max(1.0f, remapYB - remapYG);
+            float hf = Mth.clamp((y - remapYG) / span, 0.0f, 1.0f);
+            float wgt = Storms.smooth01((hf - 0.45f) / 0.45f);
+            s = Math.min(s, s + (remapK - s) * wgt);
             x *= s;
             y *= s;
             z *= s;

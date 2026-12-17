@@ -195,22 +195,22 @@ final class RadarImage {
         float dz = zs - tz;
         float r = (float) Math.sqrt(dx * dx + dz * dz);
         float k1 = Storms.smooth01((c.rot(time) - 0.3f) / 0.6f) * Storms.smooth01(c.amp(time) / 0.4f);
-        if (k1 <= 0.01f || r < 1.0f || r > 640.0f) return 0.0f;
+        if (k1 <= 0.01f || r < 1.0f || r > 900.0f) return 0.0f;
         float ccx = c.coreX(time) - tx;
         float ccz = c.coreZ(time) - tz;
         float dc = (float) Math.sqrt(ccx * ccx + ccz * ccz);
         float thc = (float) Math.atan2(ccz, ccx);                    // куди від торнадо лежить ядро
-        float sweep = 1.8f + 3.0f * k1;                              // гак «виростає» разом із обертанням
-        float r0 = Math.max(220.0f, Math.min(520.0f, dc * 2.5f));
+        float sweep = 1.2f + 3.6f * k1;                              // гак «виростає» разом із обертанням
+        float r0 = (Math.max(250.0f, Math.min(560.0f, dc * 1.6f + 150.0f))) * (0.55f + 0.45f * k1);
         float ef = c.efNow(time);
-        float rEnd = 26.0f + 6.0f * Math.min(5.0f, ef);
+        float rEnd = 40.0f + 8.0f * Math.min(5.0f, ef);
         float th = (float) Math.atan2(dz, dx);
         float delta = thc - th;                                      // кут уздовж гака проти годинникової (на карті)
         delta = (float) (delta - Math.floor(delta / TAU) * TAU);
         if (delta > sweep) return 0.0f;
         float u = delta / sweep;                                     // 0 біля ядра, 1 у кінці гака
         float rs = r0 + (rEnd - r0) * (float) Math.pow(u, 0.8f);
-        float w = 18.0f + 60.0f * (1.0f - 0.65f * u);
+        float w = (40.0f + 95.0f * (1.0f - 0.55f * u)) * (0.30f + 0.70f * k1);   // нитка -> ширшає -> великий гак
         float off = (r - rs) / w;
         float band = (float) Math.exp(-off * off) * Storms.smooth01(u / 0.15f);
         // ділянка розгону вітру перед самим кінцем: у слабких торнадо темно-червона, у F4/F5 фіолетова чи біла
