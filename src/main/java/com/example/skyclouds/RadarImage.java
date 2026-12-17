@@ -147,13 +147,12 @@ final class RadarImage {
         for (int i = 0; i < Storms.activeSize(); i++) {
             Storms.Cell c = Storms.active(i);
             float r = c.rainAt(xs, zs, time);
-            if (r > 0.0f && c.tor && c.sup) r *= 1.0f - notch(c, xs, zs, time);
             if (r > 0.004f) {
                 float n = noise(xs, zs, 70.0f, c.id) * 0.6f + noise(xs, zs, 26.0f, c.id + 7) * 0.4f;
                 float edge = r + (n - 0.5f) * 0.16f * (1.0f - r);   // рваний край
                 if (edge > 0.0f) v = Math.max(v, Math.min(0.74f, edge * scaleOf(c) * (0.85f + 0.3f * n) * 1.1f));
             }
-            if (c.tor && c.sup && c.rot(time) > 0.3f) v = Math.max(v, hook(c, xs, zs, time));
+            if (c.tor && c.sup) v = Math.max(v, hookCore(c, xs, zs, time, v));
         }
         float h = Storms.hailAt(xs, zs, time);
         if (h > 0.5f) {
@@ -163,62 +162,35 @@ final class RadarImage {
         return v;
     }
 
-    /** Безехова «пазуха» за торнадо (сторона притоку): тут відлуння зникає, і гак виступає з краю шторму. */
-    private static float notch(Storms.Cell c, float xs, float zs, float time) {
-        float k1 = Storms.smooth01((c.rot(time) - 0.3f) / 0.6f);
-        if (k1 <= 0.0f) return 0.0f;
-        float tx = c.torX(time);
-        float tz = c.torZ(time);
-        float ux = tx - c.coreX(time);
-        float uz = tz - c.coreZ(time);
-        float ul = (float) Math.sqrt(ux * ux + uz * uz);
-        if (ul < 1.0f) return 0.0f;
-        ux /= ul;
-        uz /= ul;
-        float dx = xs - tx;
-        float dz = zs - tz;
-        float p = dx * ux + dz * uz;
-        float q = Math.abs(-dx * uz + dz * ux);
-        float a = Storms.smooth01((p + 30.0f) / 120.0f) * (1.0f - Storms.smooth01((q - 130.0f) / 260.0f))
-                * (1.0f - Storms.smooth01((p - 520.0f) / 300.0f));
-        return 0.95f * k1 * a;
+    private static float tailNoise(float xs, float zs) {
+        return noise(xs, zs, 26.0f, 501) * 0.65f + noise(xs, zs, 9.0f, 502) * 0.35f;
     }
 
     /**
-     * «Гак»: хвіст відлуння, що тягнеться від ядра суперкомірки й закручується навколо торнадо (кінець гака),
-     * як на справжньому радарі. У сильних торнадо (EF4/EF5) ділянка, де вітер набирає швидкість, стає фіолетовою або білою.
+     * Осердя хвоста гака: уздовж осі хвоста червоне набирає швидкість. У слабкому торнадо це червоне з окремими
+     * фіолетовими плямками, у сильному фіолетове займає більшу частину осі, а в EF4/EF5 всередині ще й біле.
+     * Червоний завжди лишається по краях осердя, фіолетовий і білий його не витісняють повністю.
      */
-    private static float hook(Storms.Cell c, float xs, float zs, float time) {
-        float tx = c.torX(time);
-        float tz = c.torZ(time);
-        float dx = xs - tx;
-        float dz = zs - tz;
-        float r = (float) Math.sqrt(dx * dx + dz * dz);
-        float k1 = Storms.smooth01((c.rot(time) - 0.3f) / 0.6f) * Storms.smooth01(c.amp(time) / 0.4f);
-        if (k1 <= 0.01f || r < 1.0f || r > 900.0f) return 0.0f;
-        float ccx = c.coreX(time) - tx;
-        float ccz = c.coreZ(time) - tz;
-        float dc = (float) Math.sqrt(ccx * ccx + ccz * ccz);
-        float thc = (float) Math.atan2(ccz, ccx);                    // куди від торнадо лежить ядро
-        float sweep = 1.2f + 3.6f * k1;                              // гак «виростає» разом із обертанням
-        float r0 = (Math.max(250.0f, Math.min(560.0f, dc * 1.6f + 150.0f))) * (0.55f + 0.45f * k1);
+    private static float hookCore(Storms.Cell c, float xs, float zs, float time, float cur) {
+        if (cur < 0.5f || !HookShape.setup(c, time)) return 0.0f;
+        float de = HookShape.dist(xs, zs);
+        if (de > 0.95f) return 0.0f;
+        float t = HookShape.lastT;
+        float sig = 0.42f * HookShape.lastW;
+        float q = (float) Math.exp(-(HookShape.lastP * HookShape.lastP) / (sig * sig));
+        q *= Storms.smooth01((t - 0.04f) / 0.2f) * (1.0f - Storms.smooth01((t - 0.93f) / 0.07f)) * HookShape.k;
+        if (q < 0.03f) return 0.0f;
         float ef = c.efNow(time);
-        float rEnd = 40.0f + 8.0f * Math.min(5.0f, ef);
-        float th = (float) Math.atan2(dz, dx);
-        float delta = thc - th;                                      // кут уздовж гака проти годинникової (на карті)
-        delta = (float) (delta - Math.floor(delta / TAU) * TAU);
-        if (delta > sweep) return 0.0f;
-        float u = delta / sweep;                                     // 0 біля ядра, 1 у кінці гака
-        float rs = r0 + (rEnd - r0) * (float) Math.pow(u, 0.8f);
-        float w = (40.0f + 95.0f * (1.0f - 0.55f * u)) * (0.30f + 0.70f * k1);   // нитка -> ширшає -> великий гак
-        float off = (r - rs) / w;
-        float band = (float) Math.exp(-off * off) * Storms.smooth01(u / 0.15f);
-        // ділянка розгону вітру перед самим кінцем: у слабких торнадо темно-червона, у F4/F5 фіолетова чи біла
-        float mid = Storms.smooth01((u - 0.35f) / 0.2f) * (1.0f - Storms.smooth01((u - 0.9f) / 0.1f));
-        float st = Math.max(0.0f, Math.min(1.0f, (ef - 2.5f) / 2.5f));
-        float v0 = 0.62f + 0.08f * mid;
-        float v = v0 + (1.0f - v0) * st * mid;
-        return Math.min(1.0f, v * band * k1);
+        float cover = 0.12f + 0.78f * Math.max(0.0f, Math.min(1.0f, (ef - 0.8f) / 3.2f));
+        float n = tailNoise(xs, zs);
+        float v = 0.0f;
+        if (n < cover * q * 1.25f) v = 0.84f + 0.04f * n;                    // фіолетовий
+        float wc = Math.max(0.0f, Math.min(1.0f, (ef - 3.6f) / 1.6f)) * 0.85f;
+        if (wc > 0.0f && q > 0.45f) {
+            float n2 = noise(xs, zs, 14.0f, 503);
+            if (n2 < wc * (q - 0.4f) * 1.6f) v = 0.985f;                      // біле
+        }
+        return v;
     }
 
     // колір за шкалою радара

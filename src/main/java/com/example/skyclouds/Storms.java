@@ -172,7 +172,9 @@ public final class Storms {
     private static final int CELL = 600;             // клітка природних штормів, блоків
     private static final int SLOT = 9000;            // часове вікно, тіків
     private static final int RANGE = 5;              // скільки кліток навколо камери перевіряти
-    private static final float KILL_FADE = 600.0f;   // розсіювання після /vortex kill
+    private static final float KILL_FADE = 5400.0f;  // розсіювання хмари після /vortex kill: поступово, як формування, але в зворотний бік
+    private static final float KILL_GROW = 2400.0f;  // за скільки торнадо після kill втрачає силу (як набирало)
+    private static final float KILL_ROPE = 1500.0f;  // потім воронка піднімається до хмари
     private static final float CALM_TICKS = 6000.0f; // скільки природних штормів немає після kill
     private static final float RECOVER_TICKS = 1200.0f;
 
@@ -312,13 +314,25 @@ public final class Storms {
             float down = smooth01((a - FUN_START) / DESCENT) * torReach;
             float end = FUN_START + DESCENT + (torForced ? GROW + HOLD : (torReach < 0.999f ? 250.0f : torLife));
             float out = 1.0f - smooth01((a - end) / ROPE);
+            float ks = killStart(time);
+            if (ks >= 0.0f) out *= 1.0f - smooth01((time - ks - 0.8f * KILL_GROW) / KILL_ROPE);   // спочатку слабшає, потім піднімається
             return down * out * smooth01(amp(time) / 0.25f);
         }
 
         /** Частка набраної сили 0..1 після торкання землі: торнадо починає слабким і росте до цільового EF. */
         float growFrac(float time) {
             float a = torAge(time) - (FUN_START + DESCENT * 0.9f);
-            return smooth01(a / GROW);
+            float g = smooth01(a / GROW);
+            float ks = killStart(time);
+            if (ks >= 0.0f) g *= 1.0f - smooth01((time - ks) / KILL_GROW);
+            return g;
+        }
+
+        /** Коли почалося розсіювання (після /vortex kill), або -1. */
+        float killStart(float time) {
+            if (killAt >= 0.0f) return killAt;
+            if (natural && killTime >= 0.0f && time >= killTime) return killTime;
+            return -1.0f;
         }
 
         /** Поточна сила торнадо як число EF (дробове): від 0 після спавну до цільової. */
@@ -671,9 +685,13 @@ public final class Storms {
             float rr = coreRadius(time);
             float d2 = dx * dx + dz * dz;
             float base = 0.0f;
-            if (d2 < rr * rr * 2.25f) {
-                float wob = 1.0f + 0.15f * (float) Math.sin(3.0f * (float) Math.atan2(dz, dx) + ph2);
-                base = (1.0f - smooth01(Mth.sqrt(d2) / (rr * wob))) * amp;
+            float wob0 = 1.0f + 0.15f * (float) Math.sin(3.0f * (float) Math.atan2(dz, dx) + ph2);
+            if (tor && HookShape.setup(this, time)) {
+                // гак: коло витягується в краплю з хвостом до торнадо
+                float de = HookShape.dist(xs, zs);
+                if (de < 1.5f * wob0) base = (1.0f - smooth01(de / wob0)) * amp;
+            } else if (d2 < rr * rr * 2.25f) {
+                base = (1.0f - smooth01(Mth.sqrt(d2) / (rr * wob0))) * amp;
             }
             if (tor && rot(time) > 0.2f) {
                 // навколо торнадо та його пилової завіси теж іде дощ, інакше там суха діра

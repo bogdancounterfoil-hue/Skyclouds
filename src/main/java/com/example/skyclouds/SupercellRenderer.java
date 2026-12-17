@@ -262,6 +262,20 @@ final class SupercellRenderer {
         int[] col = new int[rows * cols];
         float[] pr = new float[4];
 
+        float hookK = HookShape.develop(c, time);
+        float hookX = 0.0f;
+        float hookZ = 0.0f;
+        if (hookK > 0.0f) {
+            float hdx = c.torX(time) - c.cx;
+            float hdz = c.torZ(time) - c.cz;
+            float hl = (float) Math.sqrt(hdx * hdx + hdz * hdz);
+            if (hl > 1.0f) {
+                hookX = hdx / hl;
+                hookZ = hdz / hl;
+            } else {
+                hookK = 0.0f;
+            }
+        }
         for (int i = 0; i < rows; i++) {
             float s = (float) i / NR;
             profile(s, pr);
@@ -290,6 +304,10 @@ final class SupercellRenderer {
                 float ca = (float) Math.cos(ang);
                 float sa = (float) Math.sin(ang);
                 float mult = shape(s, ang, yf, time, seed);
+                if (hookK > 0.0f) {
+                    float cosA = Math.max(0.0f, ca * hookX + sa * hookZ);
+                    mult *= 1.0f + 0.18f * hookK * cosA * cosA;   // хмара плавно тягнеться в бік торнадо
+                }
                 float mid = lumpMid;
                 float fine = lumpFine;
                 float rr = pr[0] * R * mult;
