@@ -1,1 +1,5 @@
-{"siren":{"sounds":[{"name":"skyclouds:siren"}]}}
+{
+  "siren": {"sounds": [{"name": "skyclouds:siren", "stream": true}]},
+  "hail_hit": {"sounds": ["skyclouds:hail_hit1", "skyclouds:hail_hit2", "skyclouds:hail_hit3"]},
+  "rain_hard": {"sounds": ["skyclouds:rain_hard1", "skyclouds:rain_hard2"]}
+}
