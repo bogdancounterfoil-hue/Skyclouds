@@ -39,6 +39,15 @@ final class Whirl {
         return lo + (hi - lo) * u;
     }
 
+    /** Приблизний радіус видимої стінки воронки на висоті h над землею (rc = rbase*1.2+8). */
+    static double wall(double rc, double h) {
+        double rb = Math.max(0.8, (rc - 8.0) / 1.2);
+        double rTip = Math.max(0.6, 0.6 * rb);
+        double rTop = (22.0 + 2.0 * rb) * 1.2;
+        double tv = Math.max(0.0, Math.min(1.0, h / 160.0));
+        return Math.max(rTip, rTop * (0.30 + 0.70 * Math.pow(tv, 0.9)));
+    }
+
     static void apply(Entity e, double k, double ef, double cx, double cz, double rc, double reach, double groundY,
                       long now, double scale) {
         UUID id = e.getUUID();
@@ -50,6 +59,10 @@ final class Whirl {
         double dx = cx - e.getX();
         double dz = cz - e.getZ();
         double d = Math.sqrt(dx * dx + dz * dz);
+        double h = e.getY() - groundY;
+        double ring = wall(rc, Math.max(0.0, h)) * 1.12 + 3.0;      // летить по колу ПОЗА стінкою воронки
+        double capR = ring + 25.0 + 8.0 * Math.min(5.0, ef);
+        reach = Math.max(reach, capR + 20.0);
         if (d > reach || d < 0.01) return;
         double nx = dx / d;
         double nz = dz / d;
@@ -57,8 +70,6 @@ final class Whirl {
         double tz = -nx;
         double kk = 1.0 - d / reach;
         double s = kk * kk * k * scale;
-        double h = e.getY() - groundY;
-        double capR = rc * 1.4 + 10.0 + 6.0 * Math.min(5.0, ef);   // зона захоплення росте з шириною і силою торнадо
         double hmax = maxHeight(ef, id);
 
         Vec3 v = e.getDeltaMovement();
@@ -81,12 +92,12 @@ final class Whirl {
         if (d < capR) {
             // у зоні захоплення не втекти: швидкість різко підтягується до руху всередину й по колу
             double w = 0.18 + 0.30 * (1.0 - d / capR);
-            double tsp = (0.24 + 0.06 * Math.min(5.0, ef)) * (scale > 1.0 ? 1.1 : 1.0);
-            double ix = nx * 0.85 + tx * 0.55;
-            double iz = nz * 0.85 + tz * 0.55;
-            double il = Math.sqrt(ix * ix + iz * iz);
-            vx += (ix / il * tsp - vx) * w;
-            vz += (iz / il * tsp - vz) * w;
+            double tsp = (0.35 + 0.06 * Math.min(5.0, ef)) * (scale > 1.0 ? 1.1 : 1.0);
+            double rad = Math.max(-0.4, Math.min(0.45, (d - ring) * 0.12));   // до кільця: ззовні всередину, зсередини назовні
+            double tvx = nx * rad + tx * tsp;
+            double tvz = nz * rad + tz * tsp;
+            vx += (tvx - vx) * w;
+            vz += (tvz - vz) * w;
         }
         double vy = v.y;
         if (d < capR && h < hmax) {
