@@ -133,7 +133,7 @@ public final class BlockWind {
     }
 
     public static String efClass(float mph) {
-        if (mph < 65.0f) return "нижче EF0";
+        if (mph < 65.0f) return "below EF0";
         if (mph <= 85.0f) return "EF0";
         if (mph <= 110.0f) return "EF1";
         if (mph <= 135.0f) return "EF2";

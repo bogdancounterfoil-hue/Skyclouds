@@ -91,7 +91,7 @@ public final class ServerSide {
     static void onRequest(Net.RequestPayload r, Player player) {
         if (!(player instanceof ServerPlayer sp)) return;
         if (!allowed(sp)) {
-            sp.sendSystemMessage(Component.literal("Для команд /vortex потрібні права оператора."));
+            sp.sendSystemMessage(Component.literal("You need operator permissions to use /vortex commands."));
             return;
         }
         if (r.kind() == 9) {

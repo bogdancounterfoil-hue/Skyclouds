@@ -19,10 +19,10 @@ final class ClientDebug {
         boolean file = mc.getResourceManager().getResource(
                 net.minecraft.resources.ResourceLocation.fromNamespaceAndPath(SkyCloudsMod.MOD_ID, "sounds/siren.ogg"))
                 .isPresent();
-        say("файл sounds/siren.ogg: " + (file ? "Є" : "НЕМАЄ"));
+        say("file sounds/siren.ogg: " + (file ? "present" : "MISSING"));
         mc.getSoundManager().play(net.minecraft.client.resources.sounds.SimpleSoundInstance.forUI(
                 ModBlocks.SIREN_SOUND.get(), 1.0f, 1.0f));
-        say("пробний запуск як звук інтерфейсу (без позиції) виконано");
+        say("test playback as a UI sound (no position) done");
     }
 
     static void say(String text) {

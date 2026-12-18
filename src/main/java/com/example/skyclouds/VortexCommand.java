@@ -88,10 +88,10 @@ public final class VortexCommand {
 
     private static int forceEvent(int mode) {
         if (!ClientNet.request(9, mode, 0.0, 0.0, 0.0, 0.0, 0.0)) {
-            say("Події за розкладом працюють лише з модом на сервері (в одиночній грі це завжди так).");
+            say("Scheduled events only work with the mod on the server (always true in singleplayer).");
             return 0;
         }
-        say(mode == 1 ? "Запущено рідкісну подію (великий клин) прямо на вас." : "Запущено випадкову подію за розкладом: вона піде на ваші координати.");
+        say(mode == 1 ? "Rare event started (a large wedge) right on you." : "Random scheduled event started: it is heading to your coordinates.");
         return 1;
     }
 
@@ -103,7 +103,7 @@ public final class VortexCommand {
                 return aim(p.getX(), p.getZ());
             }
         }
-        say("Гравця " + name + " не знайдено поруч (його має бути видно у вашому світі).");
+        say("Player " + name + " was not found nearby (they must be visible in your world).");
         return 0;
     }
 
@@ -115,7 +115,7 @@ public final class VortexCommand {
             long t = mc.level.getGameTime();
             Storms.aim(x, z, t, Wind.offsetX(t), Wind.offsetZ(t), Wind.velXAt(t), Wind.velZAt(t));
         }
-        say("Прикликані шторми поїхали до точки " + Math.round(x) + ", " + Math.round(z) + " і зупиняться біля неї.");
+        say("Summoned storms are heading to " + Math.round(x) + ", " + Math.round(z) + " and will stop near it.");
         return 1;
     }
 
@@ -127,7 +127,7 @@ public final class VortexCommand {
         if (!ClientNet.request(0, size.ordinal(), player.getX(), player.getZ(), 0.0, 0.0, 0.0)) {
             Storms.summon(size, player.getX(), player.getZ(), Wind.x(0.0f), Wind.z(0.0f), gameTime);
         }
-        say("Шторм (" + size.label + ", " + size.duration + ") починає формуватися над вами з наявних хмар.");
+        say("A storm (" + size.label + ", " + size.duration + ") starts forming above you from the existing clouds.");
         return 1;
     }
 
@@ -143,8 +143,8 @@ public final class VortexCommand {
         if (!ClientNet.request(1, 0, sx, sz, 0.0, 0.0, 0.0)) {
             Storms.summonSupercell(sx, sz, Wind.x(0.0f), Wind.z(0.0f), gameTime);
         }
-        say("Суперкомірка починає формуватися попереду, десь за 1500 блоків. Вона росте з наявних хмар близько 4 хвилин "
-                + "і живе приблизно 15 хвилин. Щоб вона швидше дійшла до вас, задайте вітер: /vortex wind 8");
+        say("A supercell starts forming ahead, about 1500 blocks away. It grows from the existing clouds for about 4 minutes "
+                + "and lives for roughly 15 minutes. To make it arrive faster, set the wind: /vortex wind 8");
         return 1;
     }
 
@@ -159,9 +159,9 @@ public final class VortexCommand {
         if (!ClientNet.request(2, ef + 10 * type, sx, sz, player.getX(), player.getZ(), 0.0)) {
             Storms.summonTornado(ef, type, sx, sz, Wind.x(0.0f), Wind.z(0.0f), player.getX(), player.getZ(), gameTime, -1, 0.0f);
         }
-        say("Суперкомірка з торнадо EF" + ef + " формується попереду. Приблизно через 3-4 хвилини всередині почнеться обертання, "
-                + "далі з'явиться диск і воронка, яка опуститься і вже не зникне. Торнадо буде десь за 700 блоків; "
-                + "щоб воно дійшло, задайте вітер: /vortex wind 8");
+        say("A supercell with an EF" + ef + " tornado is forming ahead. In about 3-4 minutes rotation will start inside it, "
+                + "then a disc and a funnel will appear, descend and stay. The tornado will be about 700 blocks away; "
+                + "to make it arrive, set the wind: /vortex wind 8");
         return 1;
     }
 
@@ -177,13 +177,13 @@ public final class VortexCommand {
     private static int blockWind() {
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null || !(mc.hitResult instanceof net.minecraft.world.phys.BlockHitResult hit)) {
-            say("Наведіть приціл на блок.");
+            say("Look at a block.");
             return 0;
         }
         net.minecraft.world.level.block.state.BlockState st = mc.level.getBlockState(hit.getBlockPos());
         float t = BlockWind.threshold(st);
-        say(t >= BlockWind.NEVER ? "Цей блок вітер не зриває."
-                : String.format(Locale.ROOT, "Блок зривається при %.0f миль/год (%s).", t, BlockWind.efClass(t)));
+        say(t >= BlockWind.NEVER ? "Wind cannot tear this block off."
+                : String.format(Locale.ROOT, "This block is torn off at %.0f mph (%s).", t, BlockWind.efClass(t)));
         return 1;
     }
 
@@ -214,25 +214,25 @@ public final class VortexCommand {
             Storms.summonSquall(stage, sx, sz, Wind.x(0.0f), Wind.z(0.0f), nx, nz, gameTime);
         }
 
-        String what = stage == 1 ? "1: хмарна лінія без дощу"
-                : (stage == 2 ? "2: шквал із дощем і блискавками"
-                : "3: сильний шквал, зриває листя з дерев");
-        say("Шквальна лінія, стадія " + what + ". Вона формується з хмар десь за 1500 блоків і повільно йде на вас; на дорогу піде кілька хвилин."
-                + (raised ? " Вітер був слабкий, тому я виставив 8 блоків/с (повернути: /vortex wind auto)." : ""));
+        String what = stage == 1 ? "1: cloud line without rain"
+                : (stage == 2 ? "2: squall with rain and lightning"
+                : "3: severe squall, strips leaves off trees");
+        say("Squall line, stage " + what + ". It forms from the clouds about 1500 blocks away and slowly approaches you; it will take a few minutes."
+                + (raised ? " The wind was weak, so I set it to 8 blocks/s (revert: /vortex wind auto)." : ""));
         return 1;
     }
 
     private static int debug() {
         float k = Projection.scaleFor(CloudRenderer.debugFar, CloudRenderer.debugFarExtent);
         say(String.format(Locale.ROOT,
-                "Дальня площина: %.0f. Шар поблизу: %s, дальній: %s (стиснення x%.2f), горизонт: %s. Дальність: %d, горизонт: %d.",
-                CloudRenderer.debugFar, CloudRenderer.debugNear ? "є" : "немає", CloudRenderer.debugFarLayer ? "є" : "немає",
-                k, CloudRenderer.debugHorizon ? "є" : "немає", CloudConfig.FAR_DISTANCE.get(), CloudConfig.HORIZON_DISTANCE.get()));
+                "Far plane: %.0f. Near layer: %s, far layer: %s (compression x%.2f), horizon: %s. Distance: %d, horizon: %d.",
+                CloudRenderer.debugFar, CloudRenderer.debugNear ? "yes" : "no", CloudRenderer.debugFarLayer ? "yes" : "no",
+                k, CloudRenderer.debugHorizon ? "yes" : "no", CloudConfig.FAR_DISTANCE.get(), CloudConfig.HORIZON_DISTANCE.get()));
         return 1;
     }
 
     private static int notReady(String name) {
-        say("Цього ще немає: " + name + ". Пункт у меню вже є, функцію додамо пізніше.");
+        say("Not available yet: " + name + ".");
         return 0;
     }
 
@@ -240,17 +240,17 @@ public final class VortexCommand {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || mc.level == null) return 0;
         if (ClientNet.request(4, 0, mc.player.getX(), mc.player.getZ(), 0.0, 0.0, 0.0)) {
-            say("Шторми розсіюються. Природні шторми не з'являтимуться кілька хвилин.");
+            say("Storms are dissipating. Natural storms will not appear for a few minutes.");
             return 1;
         }
         int n = Storms.kill(mc.level.getGameTime());
-        say("Шторми розсіюються (прикликаних: " + n + "). Природні шторми не з'являтимуться кілька хвилин.");
+        say("Storms are dissipating (summoned: " + n + "). Natural storms will not appear for a few minutes.");
         return 1;
     }
 
     private static int windInfo() {
-        say(String.format(Locale.ROOT, "Вітер: %.1f блоків/с (%s). Задати: /vortex wind <швидкість>, повернути авто: /vortex wind auto",
-                Wind.speed() * 20.0, Wind.isAuto() ? "авто" : "вручну"));
+        say(String.format(Locale.ROOT, "Wind: %.1f blocks/s (%s). Set: /vortex wind <speed>, back to automatic: /vortex wind auto",
+                Wind.speed() * 20.0, Wind.isAuto() ? "auto" : "manual"));
         return 1;
     }
 
@@ -259,7 +259,7 @@ public final class VortexCommand {
         if (!ClientNet.request(5, 0, mc.player.getX(), mc.player.getZ(), 0.0, 0.0, blocksPerSecond / 20.0)) {
             Wind.addEvent(mc.level.getGameTime(), blocksPerSecond / 20.0);
         }
-        say(String.format(Locale.ROOT, "Вітер задано: %.1f блоків/с. Хмари й шторми плавно прискорюються чи гальмують.",
+        say(String.format(Locale.ROOT, "Wind set: %.1f blocks/s. Clouds and storms smoothly speed up or slow down.",
                 blocksPerSecond));
         return 1;
     }
@@ -269,7 +269,7 @@ public final class VortexCommand {
         if (!ClientNet.request(6, 0, mc.player.getX(), mc.player.getZ(), 0.0, 0.0, 0.0)) {
             Wind.addEvent(mc.level.getGameTime(), -1.0);
         }
-        say("Вітер знову змінюється сам.");
+        say("The wind changes on its own again.");
         return 1;
     }
 }

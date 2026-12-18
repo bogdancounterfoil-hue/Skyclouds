@@ -46,6 +46,9 @@ public final class ModBlocks {
     public static final DeferredBlock<SirenBlock> SIREN = BLOCKS.register("siren",
             () -> new SirenBlock(BlockBehaviour.Properties.of().strength(2.0f).sound(SoundType.METAL)));
 
+    public static final net.neoforged.neoforge.registries.DeferredItem<CalendarItem> CALENDAR = ITEMS.register("calendar",
+            () -> new CalendarItem(new net.minecraft.world.item.Item.Properties().stacksTo(1)));
+
     static {
         ITEMS.registerSimpleBlockItem(ANEMOMETER);
         ITEMS.registerSimpleBlockItem(DETECTOR);
@@ -78,6 +81,9 @@ public final class ModBlocks {
             e.accept(SIREN.get());
             e.accept(FORECAST.get());
             e.accept(RADAR.get());
+        }
+        if (e.getTabKey() == CreativeModeTabs.TOOLS_AND_UTILITIES) {
+            e.accept(CALENDAR.get());
         }
     }
 }

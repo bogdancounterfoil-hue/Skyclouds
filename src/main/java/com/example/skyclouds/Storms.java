@@ -20,9 +20,9 @@ import java.util.List;
  */
 public final class Storms {
     public enum Size {
-        SMALL("малий", "~1.5 хв", 110.0f, 600.0f, 600.0f, 600.0f, 0.0f),
-        MEDIUM("середній", "~4.5 хв", 220.0f, 1200.0f, 3000.0f, 1200.0f, 0.0f),
-        LARGE("великий", "~11 хв", 450.0f, 2400.0f, 8000.0f, 2400.0f, 0.0f);
+        SMALL("small", "~1.5 min", 110.0f, 600.0f, 600.0f, 600.0f, 0.0f),
+        MEDIUM("medium", "~4.5 min", 220.0f, 1200.0f, 3000.0f, 1200.0f, 0.0f),
+        LARGE("large", "~11 min", 450.0f, 2400.0f, 8000.0f, 2400.0f, 0.0f);
 
         public final String label;
         public final String duration;

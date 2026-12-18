@@ -113,8 +113,8 @@ public final class TornadoEffects {
     /** Рядки для /vortex tornadoinfo: що зараз робить торнадо. */
     static java.util.List<String> info(Minecraft mc, float time) {
         java.util.List<String> out = new ArrayList<>();
-        out.add("замінено на землю: " + ServerDamage.dirtDone + ", зірвано блоків: " + removedDone + ", тіків ефектів: " + tickCount + ", змін блоків: " + RECORDS.size() + ", слід: " + TRAIL.size()
-                + ", уламків: " + count + ", шкода: " + CloudConfig.TORNADO_DAMAGE.get());
+        out.add("turned to dirt: " + ServerDamage.dirtDone + ", blocks torn off: " + removedDone + ", effect ticks: " + tickCount + ", block changes: " + RECORDS.size() + ", trail: " + TRAIL.size()
+                + ", debris: " + count + ", damage: " + CloudConfig.TORNADO_DAMAGE.get());
         double ox = Wind.x(0.0f);
         double oz = Wind.z(0.0f);
         for (int i = 0; i < Storms.activeSize(); i++) {
@@ -122,7 +122,7 @@ public final class TornadoEffects {
             if (!c.tor) continue;
             double dx = c.torX(time) + ox - mc.player.getX();
             double dz = c.torZ(time) + oz - mc.player.getZ();
-            out.add(String.format(java.util.Locale.ROOT, "EF%.1f, відстань %.0f, опущення %.2f, вітер %.0f mph, обертання %.2f, земля %s",
+            out.add(String.format(java.util.Locale.ROOT, "EF%.1f, distance %.0f, touchdown %.2f, wind %.0f mph, rotation %.2f, ground %s",
                     c.efNow(time), Math.sqrt(dx * dx + dz * dz), c.prog(time), c.torMph(time), c.rot(time), GROUND.get(c.id)));
         }
         return out;
@@ -215,6 +215,7 @@ public final class TornadoEffects {
             pull(mc, level, c, cx, cz, time, rbase, now);
         }
         trailTick(level, px, pz);
+        if (CloudConfig.TORNADO_DAMAGE.get()) windTick(mc, level, time, px, pz, now);
         if (CloudConfig.TORNADO_DAMAGE.get()) {
             for (int i = 0; i < Storms.activeSize(); i++) {
                 Storms.Cell c = Storms.active(i);
@@ -266,6 +267,56 @@ public final class TornadoEffects {
             removed++;
         }
         // картини й рамки на відкритих стінах
+        if (now % 10L == 0L && mphP >= 60.0f) {
+            MinecraftServer srv = mc.getSingleplayerServer();
+            if (srv != null) {
+                final net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level> dim = level.dimension();
+                final double fx = px;
+                final double fy = mc.player.getY();
+                final double fz = pz;
+                final float fm = mphP;
+                srv.execute(() -> ServerDamage.hangingWind(srv.getLevel(dim), fx, fy, fz, fm));
+            } else if (ClientNet.serverHasMod) {
+                ClientNet.queueHang(mphP);
+            }
+        }
+    }
+
+    /**
+     * Звичайний вітер (не торнадо): якщо швидкість досить велика (шквал, /vortex wind 100), він зриває листя й слабкі
+     * блоки так само, як торнадо, але з порогом за реальною силою вітру в цій точці. Прикриті блоки (не відкриті небу) стоять.
+     */
+    private static void windTick(Minecraft mc, ClientLevel level, float time, double px, double pz, long now) {
+        float base = (float) (Wind.speed() * 20.0 * 2.237);
+        float mphP = base + Storms.windBoost((float) (px - Wind.offsetX((long) time)), (float) (pz - Wind.offsetZ((long) time)), time) * 60.0f;
+        if (mphP < 25.0f) return;
+        int removed = 0;
+        int samples = 8 + (int) Math.min(60.0f, mphP * 0.15f);
+        for (int s = 0; s < samples && removed < 3; s++) {
+            double a = Math.random() * 6.2831853;
+            double r = VIEW * Math.sqrt(Math.random());
+            double x = px + Math.cos(a) * r;
+            double z = pz + Math.sin(a) * r;
+            float mph = mphP * (0.85f + 0.3f * (float) Math.random());
+            int bx = Mth.floor(x);
+            int bz = Mth.floor(z);
+            if (!level.hasChunkAt(new BlockPos(bx, 64, bz))) continue;
+            int top = level.getHeight(Heightmap.Types.MOTION_BLOCKING, bx, bz) - 1;
+            if (top <= level.getMinBuildHeight()) continue;
+            int by = top - (int) (Math.random() * Math.random() * 4.0);
+            BlockPos pos = new BlockPos(bx, by, bz);
+            BlockState st = level.getBlockState(pos);
+            if (st.isAir()) continue;
+            float limit = BlockWind.threshold(st);
+            if (mph < limit) continue;
+            if (by < top && !exposed(level, pos)) continue;
+            if (terrainSkip(st, by, top, bx, bz)) continue;
+            if (Math.random() > 0.3) continue;
+            record(pos, st.getBlock(), false);
+            setReal(level, pos, Blocks.AIR.defaultBlockState(), st.getBlock());
+            removedDone++;
+            removed++;
+        }
         if (now % 10L == 0L && mphP >= 60.0f) {
             MinecraftServer srv = mc.getSingleplayerServer();
             if (srv != null) {
@@ -454,7 +505,8 @@ public final class TornadoEffects {
             CELL[i] = c.id;
             ANG[i] = (float) a;
             RAD0[i] = (float) r;
-            ORB[i] = rc * 0.5f + (float) Math.random() * (rc * 1.6f + 6.0f);
+            float ring0 = (float) Whirl.wall(rc, 0.0) * 1.12f + 3.0f;
+            ORB[i] = ring0 + (float) Math.random() * (rc * 0.4f + 6.0f);   // пил і гілки крутяться поза стінкою
             TYPE[i] = stick ? 1 : 2;
             RISE[i] = stick ? 0.30f + (float) Math.random() * 0.30f : 0.12f + (float) Math.random() * 0.25f;
             SIZE[i] = stick ? 0.45f + (float) Math.random() * 0.45f : 0.12f + (float) Math.random() * 0.18f;
@@ -501,7 +553,8 @@ public final class TornadoEffects {
     private static void pull(Minecraft mc, ClientLevel level, Storms.Cell c, double cx, double cz, float time,
                              float rbase, long now) {
         float rc = rbase * 1.2f + 8.0f;
-        float reach = 55.0f + 12.0f * Math.max(0.0f, c.efNow(time));
+        float efn = Math.max(0.0f, c.efNow(time));
+        float reach = Math.max(55.0f + 12.0f * efn, (float) Whirl.wall(rc, 160.0) * 1.12f + 75.0f + 8.0f * Math.min(5.0f, efn));
         Player pl = mc.player;
         if (!pl.isCreative() && !pl.isSpectator() && level.canSeeSky(pl.blockPosition())) {
             double gy = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, Mth.floor(pl.getX()), Mth.floor(pl.getZ()));
@@ -714,8 +767,11 @@ public final class TornadoEffects {
             float orbit;
             if (TYPE[i] == 0) {
                 // уламки крутяться навколо справжньої воронки: радіус береться з її поточної ширини
-                float widen = 1.0f + 0.03f * Math.max(0.0f, Y[i] - SY[i]);
-                orbit = ORB[i] * (c.torBaseRadius(time) * 1.1f + 2.0f) * widen + age * 0.05f + late * 25.0f;
+                Float g0 = GROUND.get(c.id);
+                float hh = Math.max(0.0f, Y[i] - (g0 != null ? g0 : SY[i]));
+                float rcw = Math.max(c.torBaseRadius(time), 0.8f) * 1.2f + 8.0f;
+                float mult = 0.95f + 0.6f * (ORB[i] - 0.9f);   // 0.95..1.62 від видимої стінки
+                orbit = (float) (Whirl.wall(rcw, hh) * 1.08 + 2.0) * mult + age * 0.05f + late * 25.0f;
             } else {
                 orbit = ORB[i] + age * 0.05f + late * 25.0f;
             }
