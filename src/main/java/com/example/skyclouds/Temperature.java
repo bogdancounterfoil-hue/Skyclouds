@@ -28,7 +28,8 @@ public final class Temperature {
     /** Температура тіла -3.4..+3.4 (для значка). */
     static volatile float body = 0.0f;
     private static float heat;      // тепло від вогню поруч 0..2.5
-    private static float cool;      // дія кондиціонера 0..0.95
+    private static float cool;      // дія порожнього кондиціонера (авто) 0..0.95
+    private static float bias;      // зсув від відра води (мінус) чи лави (плюс)
 
     private Temperature() {}
 
@@ -89,7 +90,8 @@ public final class Temperature {
         if (e < 0.0f) e = Math.min(0.0f, e + 0.35f * leather);
         else e += 0.10f * other + 0.05f * leather;
         e += heat;
-        if (cool > 0.0f) e *= (1.0f - cool);                   // кондиціонер тягне до комфорту в обидва боки
+        if (cool > 0.0f) e *= (1.0f - cool);                   // порожній кондиціонер тягне до комфорту в обидва боки
+        e += bias;                                             // відро води холодить, відро лави гріє
         return Mth.clamp(e, -3.6f, 3.6f);
     }
 
@@ -99,6 +101,8 @@ public final class Temperature {
         boolean roofed = !lv.canSeeSky(BlockPos.containing(p.getX(), p.getEyeY(), p.getZ()));
         float h = 0.0f;
         float k = 0.0f;
+        float bc = 0.0f;   // найсильніше охолодження від відра води
+        float bh = 0.0f;   // найсильніший нагрів від відра лави
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
         for (int dx = -12; dx <= 12; dx++) {
             for (int dz = -12; dz <= 12; dz++) {
@@ -111,7 +115,10 @@ public final class Temperature {
                         float kk;
                         if (roofed) kk = d <= 12.0 ? 0.95f * (float) Math.pow(1.0 - d / 12.0, 0.6) : 0.0f;
                         else kk = d <= 6.0 ? 0.55f * (float) (1.0 - d / 6.0) : 0.0f;   // надворі діє слабо й близько
-                        k = Math.max(k, kk);
+                        int mode = st.getValue(ConditionerBlock.MODE);
+                        if (mode == 0) k = Math.max(k, kk);
+                        else if (mode == 1) bc = Math.max(bc, 1.8f * kk);
+                        else bh = Math.max(bh, 1.8f * kk);
                         continue;
                     }
                     if (d > 6.0) continue;
@@ -129,6 +136,7 @@ public final class Temperature {
         }
         heat = Math.min(2.5f, h);
         cool = k;
+        bias = bh - bc;
     }
 
     /** Колір значка за температурою: плавний перехід між білим комфортом, жовтим-помаранчевим-червоним і блакитним-синім. */
