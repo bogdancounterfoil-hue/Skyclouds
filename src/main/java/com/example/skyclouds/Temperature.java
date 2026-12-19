@@ -116,8 +116,8 @@ public final class Temperature {
                         if (roofed) kk = d <= 12.0 ? 0.95f * (float) Math.pow(1.0 - d / 12.0, 0.6) : 0.0f;
                         else kk = d <= 6.0 ? 0.55f * (float) (1.0 - d / 6.0) : 0.0f;   // надворі діє слабо й близько
                         int mode = st.getValue(ConditionerBlock.MODE);
-                        if (mode == 0) k = Math.max(k, kk);
-                        else if (mode == 1) bc = Math.max(bc, 1.8f * kk);
+                        if (mode == 0) continue;   // не заправлений: звичайний блок, нічого не робить
+                        if (mode == 1) bc = Math.max(bc, 1.8f * kk);
                         else bh = Math.max(bh, 1.8f * kk);
                         continue;
                     }
