@@ -197,6 +197,22 @@ public final class Net {
         }
     }
 
+    /** Клієнт повідомляє: тут іде сніг із такою силою (0..1) і такою зливою/бурею (0..1). */
+    public record SnowPayload(float inten, float heavy) implements CustomPacketPayload {
+        public static final Type<SnowPayload> TYPE = new Type<>(loc("snow"));
+        public static final StreamCodec<FriendlyByteBuf, SnowPayload> CODEC = StreamCodec.of(
+                (b, p) -> {
+                    b.writeFloat(p.inten);
+                    b.writeFloat(p.heavy);
+                },
+                b -> new SnowPayload(b.readFloat(), b.readFloat()));
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
     /** Показання анемометра: позиція блока й рівень редстоун-сигналу 0..15. */
     public record SensorPayload(long pos, int power) implements CustomPacketPayload {
         public static final Type<SensorPayload> TYPE = new Type<>(loc("sensor"));
@@ -254,6 +270,8 @@ public final class Net {
                 (p, ctx) -> ctx.enqueueWork(() -> ServerSide.onBlocks(p, ctx.player())));
         r.playToServer(SensorPayload.TYPE, SensorPayload.CODEC,
                 (p, ctx) -> ctx.enqueueWork(() -> ServerSide.onSensor(p, ctx.player())));
+        r.playToServer(SnowPayload.TYPE, SnowPayload.CODEC,
+                (p, ctx) -> ctx.enqueueWork(() -> ServerSide.onSnow(p, ctx.player())));
         r.playToServer(PullPayload.TYPE, PullPayload.CODEC,
                 (p, ctx) -> ctx.enqueueWork(() -> ServerSide.onPull(p, ctx.player())));
     }

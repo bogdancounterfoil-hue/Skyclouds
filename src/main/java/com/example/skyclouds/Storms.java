@@ -976,6 +976,8 @@ public final class Storms {
     static float lastSeen = -1.0f;
 
     public static void prepare(float camXs, float camZs, float time, float frequency) {
+        // сезон: літом грози частіші, взимку майже немає
+        frequency *= Seasons.stormFactor();
         // час пішов назад: це інший світ, прикликані шторми старого світу не потрібні
         if (time < lastSeen - 100.0f) {
             SUMMONED.clear();
@@ -988,7 +990,7 @@ public final class Storms {
         int key = (int) (time / 20.0f);
         int gx = Mth.floor(camXs / CELL);
         int gz = Mth.floor(camZs / CELL);
-        float sev = CloudConfig.NATURAL_SEVERE.get() ? CloudConfig.SEVERE_FREQUENCY.get().floatValue() : 0.0f;
+        float sev = CloudConfig.NATURAL_SEVERE.get() ? CloudConfig.SEVERE_FREQUENCY.get().floatValue() * Seasons.stormFactor() : 0.0f;
         if (!dirty && key == lastKey && gx == lastGx && gz == lastGz && frequency == lastFreq && sev == lastSev) {
             return;
         }
@@ -1083,6 +1085,7 @@ public final class Storms {
                             c.torReach = rnd(ix, iz, s, 33) < 0.55f ? 1.0f : 0.35f + 0.55f * rnd(ix, iz, s, 34);
                             float r = rnd(ix, iz, s, 35);
                             c.torEF = r < 0.40f ? 0 : (r < 0.68f ? 1 : (r < 0.84f ? 2 : (r < 0.93f ? 3 : (r < 0.98f ? 4 : 5))));
+                            c.torEF = Math.min(c.torEF, Seasons.efCap());
                             c.torLife = 1500.0f + 7500.0f * rnd(ix, iz, s, 36);
                             int[] pool = c.torEF <= 1 ? new int[]{0, 0, 4, 1, 5}
                                     : (c.torEF <= 3 ? new int[]{1, 2, 4, 5, 0} : new int[]{3, 2, 3, 1});

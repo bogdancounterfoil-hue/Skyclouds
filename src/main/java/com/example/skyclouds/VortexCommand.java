@@ -40,6 +40,7 @@ public final class VortexCommand {
                                         .then(Commands.literal("large")
                                                 .executes(ctx -> summonStorm(Storms.Size.LARGE))))
                                 .then(Commands.literal("supercell").executes(ctx -> summonSupercell()))
+                                .then(Commands.literal("snow").executes(ctx -> summonSnow()))
                                 .then(Commands.literal("squall")
                                         .executes(ctx -> summonSquall(2))
                                         .then(Commands.literal("1").executes(ctx -> summonSquall(1)))
@@ -116,6 +117,22 @@ public final class VortexCommand {
             Storms.aim(x, z, t, Wind.offsetX(t), Wind.offsetZ(t), Wind.velXAt(t), Wind.velZAt(t));
         }
         say("Summoned storms are heading to " + Math.round(x) + ", " + Math.round(z) + " and will stop near it.");
+        return 1;
+    }
+
+    private static int summonSnow() {
+        Minecraft mc = Minecraft.getInstance();
+        LocalPlayer player = mc.player;
+        if (player == null || mc.level == null) return 0;
+        long gameTime = mc.level.getGameTime();
+        Storms.Size size = Storms.Size.LARGE;
+        if (!ClientNet.request(0, size.ordinal() + 100, player.getX(), player.getZ(), 0.0, 0.0, 0.0)) {
+            Storms.summon(size, player.getX(), player.getZ(), Wind.x(0.0f), Wind.z(0.0f), gameTime);
+            Seasons.forceSnow(gameTime, 12000L);
+        }
+        float w = Seasons.winter();
+        say(w > 0.3f ? "A snowstorm is forming above you. Snow will pile up in drifts."
+                : "Snow is coming. It is not winter, so only a thin layer will fall and it will melt soon.");
         return 1;
     }
 

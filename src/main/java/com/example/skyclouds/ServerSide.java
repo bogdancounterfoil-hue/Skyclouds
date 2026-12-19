@@ -151,6 +151,7 @@ public final class ServerSide {
         if (level != null) {
             ServerDamage.healTick(level);
             WeatherEvents.tick(level);
+            ServerSnow.tick(level);
         }
     }
 
@@ -176,6 +177,12 @@ public final class ServerSide {
             if (rs > 0.0f && samples > 0) ServerDamage.scourServer(sl, cx, cz, rs, samples);
             if (core > 0.0f) ServerDamage.coreServer(sl, cx, cz, core);
         }
+    }
+
+    static void onSnow(Net.SnowPayload p, Player player) {
+        if (!(player instanceof ServerPlayer sp) || !budget(sp)) return;
+        ServerSnow.fall(sp.serverLevel(), sp.getX(), sp.getZ(), Math.max(0.0f, Math.min(1.0f, p.inten())),
+                Math.max(0.0f, Math.min(1.0f, p.heavy())));
     }
 
     static void onSensor(Net.SensorPayload p, Player player) {

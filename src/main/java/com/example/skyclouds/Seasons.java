@@ -1,0 +1,57 @@
+package com.example.skyclouds;
+
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.util.Mth;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+
+/**
+ * Сезонний стан на клієнті (береться з календаря за ігровим часом доби): частота гроз, потолок сили торнадо,
+ * чи опади йдуть снігом. Сервер рахує те саме з GameCalendar окремо.
+ */
+@EventBusSubscriber(modid = SkyCloudsMod.MOD_ID, value = Dist.CLIENT)
+public final class Seasons {
+    /** Ігровий час доби клієнта (оновлюється щотіку). */
+    public static volatile long dayTime = 0L;
+    /** До якого ігрового тіку триває прикликаний сніг (/vortex summon snow). */
+    static volatile long snowUntil = -1L;
+
+    private Seasons() {}
+
+    @SubscribeEvent
+    public static void onTick(ClientTickEvent.Post event) {
+        ClientLevel lv = net.minecraft.client.Minecraft.getInstance().level;
+        if (lv != null) dayTime = lv.getDayTime();
+    }
+
+    public static float winter() {
+        return GameCalendar.winterness(dayTime);
+    }
+
+    public static float summer() {
+        return GameCalendar.summerness(dayTime);
+    }
+
+    /** Множник частоти гроз: літо понад норму, взимку майже немає. Округлений, щоб шторми не перегенеровувались щотіку. */
+    public static float stormFactor() {
+        float f = 1.0f - 0.9f * winter() + 0.35f * summer();
+        f = Mth.clamp(f, 0.05f, 1.4f);
+        return Math.round(f * 20.0f) / 20.0f;
+    }
+
+    /** Найвища можлива сила торнадо за сезоном: взимку клімат не годиться для сильних (не вище EF1). */
+    public static int efCap() {
+        return winter() > 0.35f ? 1 : 5;
+    }
+
+    /** Опади зараз сніг: справжня зима або прикликаний сніг. */
+    public static boolean snowing(long gameTime) {
+        return winter() > 0.30f || gameTime < snowUntil;
+    }
+
+    public static void forceSnow(long gameTime, long ticks) {
+        snowUntil = gameTime + ticks;
+    }
+}

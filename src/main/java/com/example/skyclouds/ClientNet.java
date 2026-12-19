@@ -45,7 +45,9 @@ final class ClientNet {
         switch (p.kind()) {
             case 0 -> {
                 Storms.Size[] sizes = Storms.Size.values();
-                Storms.Size size = sizes[Math.max(0, Math.min(sizes.length - 1, p.param()))];
+                int sp = p.param() % 100;
+                if (p.param() >= 100) Seasons.forceSnow(p.tick(), 12000L);   // сніговий шторм: опади сніг
+                Storms.Size size = sizes[Math.max(0, Math.min(sizes.length - 1, sp))];
                 Storms.summon(size, p.wx(), p.wz(), wx, wz, p.tick(), p.id(), p.ph1(), p.ph2());
             }
             case 1 -> Storms.summonSupercell(p.wx(), p.wz(), wx, wz, p.tick(), p.id(), p.ph1(), p.ph2());
@@ -87,6 +89,24 @@ final class ClientNet {
     }
 
     private static float hang;
+
+    /** Звіт про сніг: у сервері з модом пакетом, в одиночній грі напряму у вбудований сервер. */
+    static void sendSnow(float inten, float heavy) {
+        net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+        if (mc.player == null) return;
+        net.minecraft.server.MinecraftServer srv = mc.getSingleplayerServer();
+        if (srv != null) {
+            final double x = mc.player.getX();
+            final double z = mc.player.getZ();
+            final net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level> dim = mc.level.dimension();
+            srv.execute(() -> {
+                net.minecraft.server.level.ServerLevel sl = srv.getLevel(dim);
+                if (sl != null) ServerSnow.fall(sl, x, z, inten, heavy);
+            });
+        } else if (serverHasMod) {
+            PacketDistributor.sendToServer(new Net.SnowPayload(inten, heavy));
+        }
+    }
 
     static void queueHang(float mph) {
         hang = Math.max(hang, mph);

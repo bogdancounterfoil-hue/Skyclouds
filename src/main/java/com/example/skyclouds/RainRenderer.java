@@ -68,7 +68,9 @@ final class RainRenderer {
         }
         playSound(level, cam, windX, windZ, time, base, gameTime, heavy);
         if (!cacheAny || ccount == 0 || StormFog.inside() > 0.5f) return;
-        float len = LEN + 2.6f * heavy;
+        final boolean snow = Seasons.snowing(gameTime);
+        float len = snow ? 0.5f + 0.4f * heavy : LEN + 2.6f * heavy;
+        final float fallSpeed = snow ? 0.25f : SPEED;
 
         // вітер нахиляє краплі: тангенс кута від вертикалі росте з силою вітру (разом з вітром торнадо)
         double wxs = Wind.localX() * (1.0 + 0.8 * heavy);
@@ -89,23 +91,28 @@ final class RainRenderer {
         for (int i = 0; i < ccount; i++) {
             float yBottom = CGR[i];
             float phase = CPH[i];
-            float f = (phase * FALL_H + time * SPEED) % FALL_H;
+            float f = (phase * FALL_H + time * fallSpeed) % FALL_H;
             float y0 = yBottom + FALL_H - f - len;
             if (y0 < yBottom) y0 = yBottom;
             float hAbove = y0 - yBottom;
             float dx = CPX[i] - dirX * tilt * hAbove - camX;
             float dz = CPZ[i] - dirZ * tilt * hAbove - camZ;
+            if (snow) {
+                // пластівці колихаються: кружляють у повітрі, а не падають прямо
+                dx += (float) Math.sin(time * 0.045f + phase * 40.0f) * 0.7f;
+                dz += (float) Math.cos(time * 0.037f + phase * 53.0f) * 0.7f;
+            }
             float dist2 = dx * dx + dz * dz;
             if (dist2 > r2max || dist2 < 1.0f) continue;
             float inten = CIN[i];
             float dist = Mth.sqrt(dist2);
-            float hw = (0.02f + 0.0028f * dist) * (1.0f + 0.6f * heavy);
+            float hw = (0.02f + 0.0028f * dist) * (1.0f + 0.6f * heavy) * (snow ? 2.8f : 1.0f);
             float inv = hw / dist;
             float perpX = -dz * inv;
             float perpZ = dx * inv;
 
             // бризки: коли крапля влучає в землю, навколо розлітаються дрібні краплини
-            if (dist < 16.0f) {
+            if (!snow && dist < 16.0f) {
                 float g = (f - (FALL_H - len) + FALL_H) % FALL_H;
                 float age = g / SPLASH_LEN;
                 if (age < 1.0f && rnd((int) CPX[i], (int) CPZ[i], 7) < 0.7f) {
@@ -132,8 +139,9 @@ final class RainRenderer {
                 }
             }
             int alpha = (int) ((170.0f + 70.0f * heavy) * (0.5f + 0.5f * inten));
-            int cBottom = (alpha << 24) | (200 << 16) | (215 << 8) | 235;
-            int cTop = ((alpha / 3) << 24) | (200 << 16) | (215 << 8) | 235;
+            int rgb = snow ? (245 << 16) | (248 << 8) | 255 : (200 << 16) | (215 << 8) | 235;
+            int cBottom = (alpha << 24) | rgb;
+            int cTop = ((alpha / (snow ? 1 : 3)) << 24) | rgb;
 
             float ry0 = y0 - camY;
             float ry1 = ry0 + len;
@@ -248,6 +256,11 @@ final class RainRenderer {
         float inten = rainAt((float) cam.x, (float) cam.z, windX, windZ, time, base);
         if (inten < 0.05f) return;
         BlockPos pos = BlockPos.containing(cam.x, cam.y, cam.z);
+        if (Seasons.snowing(gameTime)) {
+            // сніг: вітер без дзвону крапель; на сервер раз на 2 с іде звіт, скільки снігу випало тут
+            if (gameTime % 16L == 0L && level.canSeeSky(pos)) ClientNet.sendSnow(inten, heavy);
+            return;
+        }
         // сильний вітер (або густа злива): гучні удари крапель по землі, дахах і склу
         double lwx = Wind.localX();
         double lwz = Wind.localZ();

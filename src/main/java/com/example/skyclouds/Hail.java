@@ -89,6 +89,7 @@ final class Hail {
     static void render(ClientLevel lv, Vec3 cam, double windX, double windZ, float time,
                        Matrix4f mv, Matrix4f proj) {
         float inten = Storms.hailAt((float) (cam.x - windX), (float) (cam.z - windZ), time);
+        inten = Math.min(1.0f, inten * (1.0f + 0.6f * Seasons.winter()));   // узимку град сильніший
         level = inten;
         if (inten <= 0.02f || StormFog.inside() > 0.5f) return;
         BlockPos cp = BlockPos.containing(cam.x, cam.y, cam.z);
