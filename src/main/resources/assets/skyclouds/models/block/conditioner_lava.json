@@ -1,0 +1,1 @@
+{"parent": "minecraft:block/cube_column", "textures": {"end": "skyclouds:block/conditioner_top_lava", "side": "skyclouds:block/conditioner_side"}}
