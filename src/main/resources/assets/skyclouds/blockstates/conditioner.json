@@ -1,1 +1,1 @@
-{"variants": {"": {"model": "skyclouds:block/conditioner"}}}
+{"variants": {"mode=0": {"model": "skyclouds:block/conditioner"}, "mode=1": {"model": "skyclouds:block/conditioner_water"}, "mode=2": {"model": "skyclouds:block/conditioner_lava"}}}
