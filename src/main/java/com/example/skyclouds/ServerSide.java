@@ -179,6 +179,28 @@ public final class ServerSide {
         }
     }
 
+    private static final java.util.Map<java.util.UUID, Long> LAST_TEMP_HURT = new java.util.HashMap<>();
+
+    /** Жара або мороз: раз на 2 с шкода, у холоді ще й візуальне обмерзання як від порошкового снігу. */
+    static void onTemp(Net.TempPayload p, Player player) {
+        if (!(player instanceof ServerPlayer sp) || !budget(sp)) return;
+        applyTemp(sp, p.state());
+    }
+
+    static void applyTemp(ServerPlayer sp, int state) {
+        if (state == 0 || sp.isCreative() || sp.isSpectator()) return;
+        long now = sp.serverLevel().getGameTime();
+        Long last = LAST_TEMP_HURT.get(sp.getUUID());
+        if (last != null && now - last < 40L) return;
+        LAST_TEMP_HURT.put(sp.getUUID(), now);
+        if (state < 0) {
+            sp.setTicksFrozen(Math.min(sp.getTicksRequiredToFreeze() + 20, sp.getTicksFrozen() + 60));
+            sp.hurt(sp.damageSources().freeze(), 1.0f);
+        } else {
+            sp.hurt(sp.damageSources().onFire(), 1.0f);
+        }
+    }
+
     static void onSnow(Net.SnowPayload p, Player player) {
         if (!(player instanceof ServerPlayer sp) || !budget(sp)) return;
         ServerSnow.fall(sp.serverLevel(), sp.getX(), sp.getZ(), Math.max(0.0f, Math.min(1.0f, p.inten())),

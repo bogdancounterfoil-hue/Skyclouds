@@ -43,6 +43,8 @@ public final class ModBlocks {
             () -> new ForecastBlock(BlockBehaviour.Properties.of().strength(2.0f).sound(SoundType.METAL)));
     public static final DeferredBlock<RadarBlock> RADAR = BLOCKS.register("radar",
             () -> new RadarBlock(BlockBehaviour.Properties.of().strength(2.0f).sound(SoundType.METAL)));
+    public static final DeferredBlock<ConditionerBlock> CONDITIONER = BLOCKS.register("conditioner",
+            () -> new ConditionerBlock(BlockBehaviour.Properties.of().strength(3.0f).sound(SoundType.METAL)));
     public static final DeferredBlock<SirenBlock> SIREN = BLOCKS.register("siren",
             () -> new SirenBlock(BlockBehaviour.Properties.of().strength(2.0f).sound(SoundType.METAL)));
 
@@ -55,6 +57,7 @@ public final class ModBlocks {
         ITEMS.registerSimpleBlockItem(SIREN);
         ITEMS.registerSimpleBlockItem(FORECAST);
         ITEMS.registerSimpleBlockItem(RADAR);
+        ITEMS.registerSimpleBlockItem(CONDITIONER);
     }
 
     public static final Supplier<BlockEntityType<AnemometerBlockEntity>> ANEMOMETER_BE = BLOCK_ENTITIES.register(
@@ -81,6 +84,7 @@ public final class ModBlocks {
             e.accept(SIREN.get());
             e.accept(FORECAST.get());
             e.accept(RADAR.get());
+            e.accept(CONDITIONER.get());
         }
         if (e.getTabKey() == CreativeModeTabs.TOOLS_AND_UTILITIES) {
             e.accept(CALENDAR.get());

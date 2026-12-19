@@ -197,6 +197,18 @@ public final class Net {
         }
     }
 
+    /** Клієнт звітує про крайню температуру: +1 нестерпний жар, -1 замерзання. */
+    public record TempPayload(byte state) implements CustomPacketPayload {
+        public static final Type<TempPayload> TYPE = new Type<>(loc("temp"));
+        public static final StreamCodec<FriendlyByteBuf, TempPayload> CODEC = StreamCodec.of(
+                (b, p) -> b.writeByte(p.state), b -> new TempPayload(b.readByte()));
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
     /** Клієнт повідомляє: тут іде сніг із такою силою (0..1) і такою зливою/бурею (0..1). */
     public record SnowPayload(float inten, float heavy) implements CustomPacketPayload {
         public static final Type<SnowPayload> TYPE = new Type<>(loc("snow"));
@@ -270,6 +282,8 @@ public final class Net {
                 (p, ctx) -> ctx.enqueueWork(() -> ServerSide.onBlocks(p, ctx.player())));
         r.playToServer(SensorPayload.TYPE, SensorPayload.CODEC,
                 (p, ctx) -> ctx.enqueueWork(() -> ServerSide.onSensor(p, ctx.player())));
+        r.playToServer(TempPayload.TYPE, TempPayload.CODEC,
+                (p, ctx) -> ctx.enqueueWork(() -> ServerSide.onTemp(p, ctx.player())));
         r.playToServer(SnowPayload.TYPE, SnowPayload.CODEC,
                 (p, ctx) -> ctx.enqueueWork(() -> ServerSide.onSnow(p, ctx.player())));
         r.playToServer(PullPayload.TYPE, PullPayload.CODEC,
