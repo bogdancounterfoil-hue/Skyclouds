@@ -140,6 +140,39 @@ final class ClientNet {
         }
     }
 
+    /** Блискавка вдарила в землю: в одиночній грі напряму у сервер, інакше пакетом. Далекі удари не звітуються. */
+    static void sendStrike(double x, double z, float wet) {
+        net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+        if (mc.player == null || mc.level == null) return;
+        if (Math.abs(x - mc.player.getX()) > 80.0 || Math.abs(z - mc.player.getZ()) > 80.0) return;
+        net.minecraft.server.MinecraftServer srv = mc.getSingleplayerServer();
+        if (srv != null) {
+            final net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level> dim = mc.level.dimension();
+            srv.execute(() -> {
+                net.minecraft.server.level.ServerLevel sl = srv.getLevel(dim);
+                if (sl != null) ServerLightning.strike(sl, x, z, wet);
+            });
+        } else if (serverHasMod) {
+            PacketDistributor.sendToServer(new Net.StrikePayload(x, z, wet));
+        }
+    }
+
+    /** Звіт про дощ (для повеней і холодного дощу). */
+    static void sendRain(float inten, float heavy, boolean freezing) {
+        net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+        if (mc.player == null || mc.level == null) return;
+        net.minecraft.server.MinecraftServer srv = mc.getSingleplayerServer();
+        if (srv != null) {
+            final java.util.UUID id = mc.player.getUUID();
+            srv.execute(() -> {
+                net.minecraft.server.level.ServerPlayer sp = srv.getPlayerList().getPlayer(id);
+                if (sp != null) ServerFlood.rain(sp, inten, heavy, freezing);
+            });
+        } else if (serverHasMod) {
+            PacketDistributor.sendToServer(new Net.RainPayload(inten, heavy, freezing));
+        }
+    }
+
     static void queueHang(float mph) {
         hang = Math.max(hang, mph);
     }
