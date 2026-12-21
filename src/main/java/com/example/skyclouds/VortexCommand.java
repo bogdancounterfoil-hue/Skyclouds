@@ -81,6 +81,7 @@ public final class VortexCommand {
                                                 .executes(ctx -> setDate(
                                                         com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "month") - 1,
                                                         com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "day"))))))
+                        .then(Commands.literal("atmo").executes(ctx -> atmo()))
                         .then(Commands.literal("debug").executes(ctx -> debug()))
                         .then(Commands.literal("blockwind").executes(ctx -> blockWind()))
                         .then(Commands.literal("tornadoinfo").executes(ctx -> tornadoInfo()))
@@ -128,6 +129,26 @@ public final class VortexCommand {
             Storms.aim(x, z, t, Wind.offsetX(t), Wind.offsetZ(t), Wind.velXAt(t), Wind.velZAt(t));
         }
         say("Summoned storms are heading to " + Math.round(x) + ", " + Math.round(z) + " and will stop near it.");
+        return 1;
+    }
+
+    /** Умови атмосфери над гравцем зараз: з них природа вирішує, чи з'явиться шторм. */
+    private static int atmo() {
+        Minecraft mc = Minecraft.getInstance();
+        LocalPlayer player = mc.player;
+        if (player == null || mc.level == null) return 0;
+        float t = (float) mc.level.getGameTime();
+        float x = (float) (player.getX() - Wind.offsetX(t));
+        float z = (float) (player.getZ() - Wind.offsetZ(t));
+        say(String.format(Locale.ROOT,
+                "Moisture %.2f, instability (CAPE) %.2f, wind shear %.2f, helicity %.2f, cold front %.2f (%.0f blocks away).",
+                Atmosphere.moisture(x, z, t), Atmosphere.cape(x, z, t), Atmosphere.shear(x, z, t),
+                Atmosphere.helicity(x, z, t), Atmosphere.front(x, z, t), Atmosphere.frontDistance(x, z, t)));
+        say(String.format(Locale.ROOT,
+                "Storm potential %.2f, supercell %.3f, squall line %.3f, tornado-capable: %s. Ice reaches %.0f blocks from shore.",
+                Atmosphere.stormPotential(x, z, t), Atmosphere.supercellPotential(x, z, t),
+                Atmosphere.squallPotential(x, z, t), Atmosphere.tornadic(x, z, t) ? "yes" : "no",
+                ServerIce.reach(mc.level.getDayTime())));
         return 1;
     }
 

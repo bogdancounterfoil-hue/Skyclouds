@@ -153,6 +153,7 @@ public final class ServerSide {
             WeatherEvents.tick(level);
             ServerSnow.tick(level);
             ServerSand.tick(level);
+            ServerIce.tick(level);
         }
     }
 

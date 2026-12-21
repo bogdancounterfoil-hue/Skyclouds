@@ -976,8 +976,7 @@ public final class Storms {
     static float lastSeen = -1.0f;
 
     public static void prepare(float camXs, float camZs, float time, float frequency) {
-        // сезон: літом грози частіші, взимку майже немає
-        frequency *= Seasons.stormFactor();
+        // сезон тепер живе в самій атмосфері (Atmosphere): вологість, нагрів, фронти
         // час пішов назад: це інший світ, прикликані шторми старого світу не потрібні
         if (time < lastSeen - 100.0f) {
             SUMMONED.clear();
@@ -990,7 +989,7 @@ public final class Storms {
         int key = (int) (time / 20.0f);
         int gx = Mth.floor(camXs / CELL);
         int gz = Mth.floor(camZs / CELL);
-        float sev = CloudConfig.NATURAL_SEVERE.get() ? CloudConfig.SEVERE_FREQUENCY.get().floatValue() * Seasons.stormFactor() : 0.0f;
+        float sev = CloudConfig.NATURAL_SEVERE.get() ? CloudConfig.SEVERE_FREQUENCY.get().floatValue() : 0.0f;
         if (!dirty && key == lastKey && gx == lastGx && gz == lastGz && frequency == lastFreq && sev == lastSev) {
             return;
         }
@@ -1025,17 +1024,17 @@ public final class Storms {
         for (int s = slot0 - 2; s <= slot0; s++) {
             for (int ix = gx - RANGE; ix <= gx + RANGE; ix++) {
                 for (int iz = gz - RANGE; iz <= gz + RANGE; iz++) {
-                    if (rnd(ix, iz, s, 1) > frequency) continue;
-
                     float start = (s + rnd(ix, iz, s, 2)) * SLOT;
+                    float cx = (ix + rnd(ix, iz, s, 5)) * CELL;
+                    float cz = (iz + rnd(ix, iz, s, 6)) * CELL;
+                    // гроза з'являється лише якщо атмосфера нестабільна; місце всередині клітки лишається випадковим
+                    if (rnd(ix, iz, s, 1) > Atmosphere.stormPotential(cx, cz, start) * Math.min(1.0f, frequency * 1.4f)) continue;
                     float pick = rnd(ix, iz, s, 3);
                     Size size = pick < 0.45f ? Size.SMALL : (pick < 0.85f ? Size.MEDIUM : Size.LARGE);
                     float v = 0.75f + 0.5f * rnd(ix, iz, s, 4);
                     float total = (size.form + size.hold + size.die) * v;
                     if (time < start - 40.0f || time > start + total) continue;
 
-                    float cx = (ix + rnd(ix, iz, s, 5)) * CELL;
-                    float cz = (iz + rnd(ix, iz, s, 6)) * CELL;
                     float radius = size.radius * (0.8f + 0.4f * rnd(ix, iz, s, 7));
                     int id = -1 - (int) (rnd(ix, iz, s, 10) * 8000000.0f);
                     ACTIVE.add(new Cell(id, cx, cz, start, radius, size.form * v, size.hold * v, size.die * v,
@@ -1061,12 +1060,16 @@ public final class Storms {
             for (int ix = gx - SEV_RANGE; ix <= gx + SEV_RANGE; ix++) {
                 for (int iz = gz - SEV_RANGE; iz <= gz + SEV_RANGE; iz++) {
                     float r0 = rnd(ix, iz, s, 21);
-                    if (r0 > 0.031f * freq) continue;   // суперкомірки 0.020, шквали 0.011 на клітку за слот
                     float start = (s + rnd(ix, iz, s, 22)) * SEV_SLOT;
                     float v = 0.75f + 0.5f * rnd(ix, iz, s, 23);
-                    boolean sup = r0 < 0.020f * freq;
                     float cx = (ix + rnd(ix, iz, s, 25)) * SEV_CELL;
                     float cz = (iz + rnd(ix, iz, s, 26)) * SEV_CELL;
+                    // умови: суперкомірка = CAPE + зсув вітру; шквальна лінія = холодний фронт + нестабільність
+                    float scale = freq / 0.6f;
+                    float pSup = Atmosphere.supercellPotential(cx, cz, start) * scale;
+                    float pSq = Atmosphere.squallPotential(cx, cz, start) * scale;
+                    boolean sup = r0 < pSup;
+                    if (!sup && !(r0 > 0.5f && (r0 - 0.5f) * 2.0f < pSq)) continue;
                     int id = -9000000 - (int) (rnd(ix, iz, s, 27) * 8000000.0f);
                     float ph1 = rnd(ix, iz, s, 28) * 6.2832f;
                     float ph2 = rnd(ix, iz, s, 29) * 6.2832f;
@@ -1079,32 +1082,32 @@ public final class Storms {
                         float radius = 950.0f * (0.85f + 0.3f * rnd(ix, iz, s, 30));
                         c = new Cell(id, cx, cz, start, radius, form, hold, die, ph1, ph2, true, true, 0.16f);
                         // чи породить ця суперкомірка торнадо, яке і наскільки низько
-                        if (rnd(ix, iz, s, 31) < 0.85f) {
+                        // торнадо дає лише суперкомірка із закруткою (гелічністю); сила EF береться з умов, а не з кубика
+                        if (Atmosphere.tornadic(cx, cz, start + form * 0.5f)) {
                             c.tor = true;
                             c.torBegin = form * (0.50f + 0.15f * rnd(ix, iz, s, 32));
-                            c.torReach = rnd(ix, iz, s, 33) < 0.55f ? 1.0f : 0.35f + 0.55f * rnd(ix, iz, s, 34);
-                            float r = rnd(ix, iz, s, 35);
-                            c.torEF = r < 0.40f ? 0 : (r < 0.68f ? 1 : (r < 0.84f ? 2 : (r < 0.93f ? 3 : (r < 0.98f ? 4 : 5))));
-                            c.torEF = Math.min(c.torEF, Seasons.efCap());
+                            float hel = Atmosphere.helicity(cx, cz, start + form * 0.5f);
+                            c.torReach = hel > 0.62f ? 1.0f : 0.35f + 0.65f * (hel - 0.48f) / 0.14f;
+                            c.torEF = Math.min(Atmosphere.tornadoEF(cx, cz, start + form * 0.5f), Seasons.efCap());
                             c.torLife = 1500.0f + 7500.0f * rnd(ix, iz, s, 36);
                             int[] pool = c.torEF <= 1 ? new int[]{0, 0, 4, 1, 5}
                                     : (c.torEF <= 3 ? new int[]{1, 2, 4, 5, 0} : new int[]{3, 2, 3, 1});
                             c.torType = pool[Math.min(pool.length - 1, (int) (rnd(ix, iz, s, 38) * pool.length))];
                         }
                     } else {
-                        float p = rnd(ix, iz, s, 37);
-                        int stage = p < 0.30f ? 1 : (p < 0.70f ? 2 : 3);
+                        int stage = Atmosphere.squallStage(cx, cz, start);
                         float hold = (stage <= 1 ? 14000.0f : (stage == 2 ? 22000.0f : 26000.0f)) * v;
                         float form = 3600.0f * v;
                         float die = 3000.0f * v;
                         if (time < start - 40.0f || time > start + form + hold + die) continue;
-                        c = new Cell(id, cx, cz, start, 2000.0f, form, hold, die, 0.0f, 0.0f, true, false,
+                        // лінія стоїть уздовж фронту: центр зсуваємо на лінію фронту
+                        float fd = Atmosphere.frontDistance(cx, cz, start);
+                        c = new Cell(id, cx - Atmosphere.frontNx() * fd, cz - Atmosphere.frontNz() * fd, start, 2000.0f, form, hold, die, 0.0f, 0.0f, true, false,
                                 stage <= 1 ? 0.0f : (stage == 2 ? 0.10f : 0.16f));
                         c.sq = true;
                         c.stage = stage;
-                        float a = rnd(ix, iz, s, 38) * 6.2832f;
-                        c.nx = (float) Math.cos(a);
-                        c.nz = (float) Math.sin(a);
+                        c.nx = Atmosphere.frontNx();
+                        c.nz = Atmosphere.frontNz();
                         c.advance(time);
                     }
                     ACTIVE.add(c);
