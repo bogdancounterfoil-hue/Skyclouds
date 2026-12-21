@@ -153,8 +153,9 @@ final class RainShafts {
     }
 
     /**
-     * Циклон: три кільця окремих стовпів дощу навколо ока, що разом обертаються проти годинникової стрілки;
-     * зовнішні кільця повільніші й ширші, тож виходять спіральні смуги.
+     * Циклон: стовпи дощу стоять уздовж двох спіральних смуг і навколо стіни ока (разом обертаються проти годинникової
+     * стрілки). Кожен стовп має помірну ширину (до ~120 блоків) і є лише там, де справді йде дощ з хмари циклону,
+     * тож розрослих стовпів і одиноких злив поза циклоном немає.
      */
     private static int cyclone(BufferBuilder bb, Storms.Cell c, float strength, Vec3 cam, double ox, double oz,
                                float time, int cloudBase, int groundY, float far) {
@@ -165,32 +166,41 @@ final class RainShafts {
         float czr = (float) (c.cz + oz - cam.z);
         float k = Projection.cellScale(far, (float) Math.sqrt(cxr * cxr + czr * czr), c);
         float yTop = cloudBase - c.drop() - 10.0f;
-        float[] ringR = {1.7f, 3.8f, 6.4f};
-        float[] ringW = {0.9f, 1.5f, 2.2f};
-        int[] ringN = {7, 11, 14};
-        float[] ringSpd = {1.0f, 0.75f, 0.55f};
+        float rot = c.cyRot(time);
         int quads = 0;
-        final int PTS = 14;
-        for (int ring = 0; ring < 3; ring++) {
-            for (int j = 0; j < ringN[ring]; j++) {
-                float a = j * (Mth.TWO_PI / ringN[ring]) + c.cyRot(time) * ringSpd[ring] * 2.0f + ring * 0.9f;
-                float rr = ringR[ring] * re * (0.9f + 0.2f * h(c.id + ring, j, 3));
+        final int PTS = 12;
+        // 0 = стіна ока (12 стовпів), 1..2 = спіральні смуги по 9 стовпів
+        for (int arm = 0; arm < 3; arm++) {
+            int count = arm == 0 ? 12 : 9;
+            for (int j = 0; j < count; j++) {
+                float rr;
+                float a;
+                if (arm == 0) {
+                    rr = 1.7f * re;
+                    a = j * (Mth.TWO_PI / count) + rot * 2.0f + h(c.id, j, 3) * 0.4f;
+                } else {
+                    rr = re * (2.4f + 1.25f * j);
+                    a = rot - 1.3f * (float) Math.log(rr / re) + (arm - 1) * Mth.PI;
+                    a += (h(c.id + arm, j, 4) - 0.5f) * 0.25f;
+                }
                 float bx = cxr + (float) Math.cos(a) * rr;
                 float bz = czr + (float) Math.sin(a) * rr;
-                float rad = ringW[ring] * re * (0.8f + 0.4f * h(c.id + ring * 9, j, 5));
-                float dsc = descent(gate, h(c.id + ring, j, 21));
+                float rain = c.cyRain((float) (bx + cam.x - ox), (float) (bz + cam.z - oz), time);
+                if (rain < 0.12f) continue;
+                float rad = Mth.clamp(0.25f * re + 0.012f * rr, 40.0f, 120.0f) * (0.85f + 0.3f * h(c.id + arm * 9, j, 5));
+                float dsc = descent(gate, h(c.id + arm, j, 21));
                 for (int i = 0; i < PTS; i++) {
                     float b = i * (Mth.TWO_PI / PTS);
-                    float n = 0.85f + 0.30f * h(c.id + ring * 17 + j, i, 8);
+                    float n = 0.85f + 0.30f * h(c.id + arm * 17 + j, i, 8);
                     float px = bx + (float) Math.cos(b) * rad * n;
                     float pz = bz + (float) Math.sin(b) * rad * n;
                     float d = Mth.sqrt(px * px + pz * pz);
                     PX[i] = px;
                     PZ[i] = pz;
                     PK[i] = k;
-                    PA[i] = 0.90f * strength * near(px, pz) * (0.8f + 0.2f * h(c.id, i + j * 16, 5)) * (0.30f + 0.70f * dsc);
+                    PA[i] = 0.85f * strength * rain * near(px, pz) * (0.8f + 0.2f * h(c.id, i + j * 16, 5)) * (0.30f + 0.70f * dsc);
                     PB[i] = yTop + (groundFor((float) cam.y, groundY, d) - yTop) * dsc;
-                    PP[i] = h(c.id + ring * 5 + j, i, 9) * 1.5f;
+                    PP[i] = h(c.id + arm * 5 + j, i, 9) * 1.5f;
                 }
                 quads += emit(bb, PTS, true, yTop, cam, time, c.flash);
             }

@@ -441,6 +441,8 @@ public final class Storms {
         }
 
         // ---------------------------------------------------------------- циклон
+        float cyPeak = 100.0f;      // пікова швидкість вітру біля стіни ока, миль/год
+
         float cyEye(float time) {
             return Math.max(18.0f, curRadius(time) * 0.075f);
         }
@@ -502,7 +504,10 @@ public final class Storms {
             float arm = cyArm(dx, dz, r, re, time);
             float outer = 1.0f - smooth01((r - 0.2f * R) / (0.7f * R));
             float eye = smooth01((r - 0.6f * re) / (0.4f * re));
-            return Mth.clamp(eye * Math.max(0.95f * cyWall(r, re), 0.75f * arm * arm * outer) * gate, 0.0f, 1.0f);
+            float rain = eye * Math.max(0.95f * cyWall(r, re), 0.75f * arm * arm * outer) * gate;
+            // дощ іде лише з хмари: де хмари циклону немає, неба над головою теж немає, тож і дощу
+            rain *= smooth01((cyAt(xs, zs, time) - 0.22f) / 0.30f);
+            return Mth.clamp(rain, 0.0f, 1.0f);
         }
 
         /** Вітер циклону, миль/год, на відстані d від центру: тиша в оці, максимум біля стіни, далі слабне. */
@@ -510,7 +515,7 @@ public final class Storms {
             float g = smooth01((grow(time) - 0.40f) / 0.45f) * life(time);
             if (g <= 0.0f) return 0.0f;
             float re = cyEye(time);
-            float peak = 100.0f * g;
+            float peak = cyPeak * g;
             float rmax = 1.6f * re;
             float v;
             if (d < 0.5f * re) {
@@ -1010,6 +1015,7 @@ public final class Storms {
         if (natural && frequency > 0.0f && naturalFactor(time) > 0.0f) {
             generateNatural(gx, gz, time, frequency);
             if (sev > 0.0f) generateSevere(camXs, camZs, time, sev);
+            if (CloudConfig.NATURAL_HURRICANES.get()) generateHurricanes(camXs, camZs, time);
         }
         for (int i = 0; i < SUMMONED.size(); i++) {
             Cell c = SUMMONED.get(i);
@@ -1110,6 +1116,43 @@ public final class Storms {
                         c.nz = Atmosphere.frontNz();
                         c.advance(time);
                     }
+                    ACTIVE.add(c);
+                }
+            }
+        }
+    }
+
+    private static final int HC_CELL = 26000;       // клітка природних ураганів
+    private static final int HC_SLOT = 150000;      // їх часове вікно (близько 2 діб)
+    private static final int HC_RANGE = 1;
+
+    /**
+     * Природні урагани: з'являються лише там і тоді, де атмосфера дає їм умови (найтепліший сезон, дуже волога
+     * повітряна маса, слабкий зсув вітру). Ураган один цільний об'єкт: хмара зі спіральними смугами, оком і стіною дощу.
+     */
+    private static void generateHurricanes(float camXs, float camZs, float time) {
+        int gx = Mth.floor(camXs / HC_CELL);
+        int gz = Mth.floor(camZs / HC_CELL);
+        int slot0 = (int) Math.floorDiv((long) time, (long) HC_SLOT);
+        for (int s = slot0 - 1; s <= slot0; s++) {
+            for (int ix = gx - HC_RANGE; ix <= gx + HC_RANGE; ix++) {
+                for (int iz = gz - HC_RANGE; iz <= gz + HC_RANGE; iz++) {
+                    float start = (s + rnd(ix, iz, s, 71)) * HC_SLOT;
+                    float form = 12000.0f;
+                    float hold = 36000.0f;
+                    float die = 10000.0f;
+                    if (time < start - 40.0f || time > start + form + hold + die) continue;
+                    float cx = (ix + 0.2f + 0.6f * rnd(ix, iz, s, 72)) * HC_CELL;
+                    float cz = (iz + 0.2f + 0.6f * rnd(ix, iz, s, 73)) * HC_CELL;
+                    float p = Atmosphere.hurricanePotential(cx, cz, start);
+                    if (rnd(ix, iz, s, 74) > p) continue;
+                    int id = -20000000 - (int) (rnd(ix, iz, s, 75) * 8000000.0f);
+                    float ph1 = rnd(ix, iz, s, 76) * 6.2832f;
+                    float radius = 3000.0f * (0.9f + 0.4f * rnd(ix, iz, s, 77));
+                    Cell c = new Cell(id, cx, cz, start, radius, form, hold, die, ph1, 0.0f, true, false, 0.0f);
+                    c.cy = true;
+                    c.cyPeak = Atmosphere.hurricanePeak(cx, cz, start);
+                    c.advance(time);
                     ACTIVE.add(c);
                 }
             }

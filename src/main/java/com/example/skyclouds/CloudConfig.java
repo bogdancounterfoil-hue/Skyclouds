@@ -77,6 +77,14 @@ public final class CloudConfig {
             .comment("Wind pushes particles (torch flames, smoke, sparks)")
             .define("windParticles", true);
 
+    public static final ModConfigSpec.BooleanValue NATURAL_HURRICANES = B
+            .comment("Hurricanes can form on their own in the warmest, most humid weeks of summer")
+            .define("naturalHurricanes", true);
+
+    public static final ModConfigSpec.BooleanValue RAINBOWS = B
+            .comment("Rainbows when the sun is low and it rains on the opposite side of the sky")
+            .define("rainbows", true);
+
     public static final ModConfigSpec.BooleanValue SANDSTORMS = B
             .comment("Sandstorms can roll over deserts and badlands")
             .define("sandstorms", true);

@@ -153,6 +153,24 @@ final class Atmosphere {
         return Mth.clamp(e * 0.80f, 0.0f, 0.06f);
     }
 
+    /**
+     * Тропічний циклон (ураган): потрібні найтепліший сезон, дуже вологе повітря і слабкий зсув вітру
+     * (сильний зсув руйнує ураган). Дуже рідкісна подія: кілька на теплий сезон на великій площі.
+     */
+    static float hurricanePotential(float x, float z, float time) {
+        float warm = seasonal(time) - 0.66f;
+        float wet = moisture(x, z, time) - 0.78f;
+        float calm = 0.42f - shear(x, z, time);
+        float e = Math.min(warm * 1.5f, Math.min(wet, calm));
+        return Mth.clamp(e * 1.4f, 0.0f, 0.5f);
+    }
+
+    /** Сила урагану, миль/год: чим вологіше й спокійніше повітря, тим він сильніший. */
+    static float hurricanePeak(float x, float z, float time) {
+        float q = Mth.clamp(hurricanePotential(x, z, time) / 0.35f, 0.0f, 1.0f);
+        return 75.0f + 65.0f * q;
+    }
+
     /** Чи може суперкомірка тут дати торнадо (є закрутка й енергія). */
     static boolean tornadic(float x, float z, float time) {
         return helicity(x, z, time) > 0.48f && lift(x, z, time) > 0.56f && shear(x, z, time) > 0.5f;
