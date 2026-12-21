@@ -190,6 +190,8 @@ public final class CloudRenderer {
         }
         RenderSystem.depthMask(true);
         TornadoRenderer.render(cam, partial, time, height, r, g, b, modelView, projection);
+        SandStormRenderer.render(level, cam, partial, time, modelView, projection);
+        RenderSystem.setShaderColor(r2, g2, b2, 1.0f);
         if (CloudConfig.LIGHTNING.get()) {
             Lightning.render(cam, partial, height, modelView, projection);
         }
@@ -224,6 +226,7 @@ public final class CloudRenderer {
         SquallDamage.clear();
         TornadoRenderer.clear();
         TornadoEffects.clear();
+        SandStorm.clear();
         Hail.clear();
         heightOffset = Integer.MIN_VALUE;
         RainShafts.clear();

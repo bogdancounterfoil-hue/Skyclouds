@@ -17,13 +17,18 @@ public final class Seasons {
     public static volatile long dayTime = 0L;
     /** До якого ігрового тіку триває прикликаний сніг (/vortex summon snow). */
     static volatile long snowUntil = -1L;
+    /** Ігровий тік клієнта (для сніговідповідних перевірок у рендері). */
+    public static volatile long gameTime = 0L;
 
     private Seasons() {}
 
     @SubscribeEvent
     public static void onTick(ClientTickEvent.Post event) {
         ClientLevel lv = net.minecraft.client.Minecraft.getInstance().level;
-        if (lv != null) dayTime = lv.getDayTime();
+        if (lv != null) {
+            dayTime = lv.getDayTime();
+            gameTime = lv.getGameTime();
+        }
     }
 
     public static float winter() {
@@ -49,6 +54,22 @@ public final class Seasons {
     /** Опади зараз сніг: справжня зима або прикликаний сніг. */
     public static boolean snowing(long gameTime) {
         return winter() > 0.30f || gameTime < snowUntil;
+    }
+
+    /**
+     * Ранковий туман 0..1: найгустіший на світанку (кінець ночі й перші години дня), навесні й восени густіший,
+     * влітку легкий, узимку помірний. Розсіюється до полудня.
+     */
+    public static float mist() {
+        long tod = Math.floorMod(dayTime, 24000L);
+        float w;
+        if (tod >= 22000L) w = (tod - 22000L) / 2000.0f;
+        else if (tod <= 4000L) w = 1.0f - tod / 4000.0f;
+        else return 0.0f;
+        w = Mth.clamp(w, 0.0f, 1.0f);
+        int s = GameCalendar.season(dayTime);
+        float seasonal = s == 1 || s == 3 ? 1.0f : (s == 0 ? 0.7f : 0.45f);
+        return Math.round(w * seasonal * 50.0f) / 50.0f;
     }
 
     public static void forceSnow(long gameTime, long ticks) {

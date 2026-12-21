@@ -24,10 +24,12 @@ import net.neoforged.neoforge.client.event.ViewportEvent;
  */
 @EventBusSubscriber(modid = SkyCloudsMod.MOD_ID, value = Dist.CLIENT)
 public final class StormFog {
-    private static final float TARGET_FAR = 10.0f;   // дальність видимості в повну зливу, блоків
+    private static final float TARGET_FAR_RAIN = 10.0f;
+    private static final float TARGET_FAR_SNOW = 7.0f;   // у заметілі видно ще менше   // дальність видимості в повну зливу, блоків
     private static float factor;
     private static float brown;
     private static float inside;   // у воронці торнадо: білий туман
+    private static final float[] SAND_RGB = {0.66f, 0.48f, 0.27f};
 
     private StormFog() {}
 
@@ -57,7 +59,8 @@ public final class StormFog {
 
     /** Наскільки сховати небо й хмари за туманом 0..1: у густій зливі неба не видно взагалі. */
     static float hide() {
-        return Math.max(Storms.smooth01((factor - 0.12f) / 0.30f), Math.min(1.0f, inside * 1.5f));
+        return Math.max(Math.max(Storms.smooth01((factor - 0.12f) / 0.30f), Math.min(1.0f, inside * 1.5f)),
+                Storms.smooth01((SandStorm.fog - 0.15f) / 0.30f));
     }
 
     /** Купол кольору туману навколо камери: закриває блакить неба в дірках між хмарами. */
@@ -121,11 +124,32 @@ public final class StormFog {
     /** У зливі туман темно-сірий, а не блакитний: крізь нього майже нічого не видно. */
     @SubscribeEvent
     public static void onFogColor(ViewportEvent.ComputeFogColor event) {
-        if ((factor <= 0.01f && inside <= 0.01f) || !CloudConfig.ENABLED.get()) return;
+        if (!CloudConfig.ENABLED.get()) return;
+        float sand = SandStorm.fog;
+        float mist = factor > 0.01f ? 0.0f : Seasons.mist();
+        if (sand > 0.01f) {
+            float avg0 = (event.getRed() + event.getGreen() + event.getBlue()) / 3.0f;
+            float lum0 = Mth.clamp(avg0 / 0.7f, 0.25f, 1.0f);
+            float t = Mth.clamp(sand * 1.6f, 0.0f, 1.0f);
+            event.setRed(Mth.lerp(t, event.getRed(), SAND_RGB[0] * lum0));
+            event.setGreen(Mth.lerp(t, event.getGreen(), SAND_RGB[1] * lum0));
+            event.setBlue(Mth.lerp(t, event.getBlue(), SAND_RGB[2] * lum0));
+            FOG_RGB[0] = event.getRed();
+            FOG_RGB[1] = event.getGreen();
+            FOG_RGB[2] = event.getBlue();
+        } else if (mist > 0.02f) {
+            float avg0 = (event.getRed() + event.getGreen() + event.getBlue()) / 3.0f;
+            float lum0 = Mth.clamp(avg0 / 0.7f, 0.3f, 1.0f);
+            float t = mist * 0.6f;
+            event.setRed(Mth.lerp(t, event.getRed(), 0.80f * lum0));
+            event.setGreen(Mth.lerp(t, event.getGreen(), 0.82f * lum0));
+            event.setBlue(Mth.lerp(t, event.getBlue(), 0.85f * lum0));
+        }
+        if ((factor <= 0.01f && inside <= 0.01f) || sand > 0.01f) return;
         float t = Mth.clamp(factor * 1.5f, 0.0f, 1.0f);
         float avg = (event.getRed() + event.getGreen() + event.getBlue()) / 3.0f;
         float lum = Mth.clamp(avg / 0.7f, 0.2f, 1.0f);
-        float gray = 0.33f * lum;
+        float gray = (Seasons.snowing(Seasons.gameTime) ? 0.64f : 0.33f) * lum;
         float b = Mth.clamp(brown * 1.3f, 0.0f, 1.0f);
         // біля торнадо серпанок коричневий від пилюки
         float tr = Mth.lerp(b, gray * 0.92f, 0.46f * lum);
@@ -146,12 +170,38 @@ public final class StormFog {
 
     @SubscribeEvent
     public static void onFog(ViewportEvent.RenderFog event) {
-        if ((factor <= 0.01f && inside <= 0.01f) || !CloudConfig.ENABLED.get()) return;
+        if (!CloudConfig.ENABLED.get()) return;
         if (event.getMode() != FogRenderer.FogMode.FOG_TERRAIN) return;
         if (Minecraft.getInstance().level == null) return;
         if (event.getType() != FogType.NONE) return;
+        float sand = SandStorm.fog;
+        if (sand > 0.01f) {
+            // піщана буря: у гущі видно кілька блоків
+            float farS = event.getFarPlaneDistance();
+            float tgt = 6.0f + 30.0f * (1.0f - Mth.clamp(sand * 1.2f, 0.0f, 1.0f));
+            if (farS > tgt) {
+                float nfs = tgt + (farS - tgt) * (float) Math.pow(1.0f - Mth.clamp(sand, 0.0f, 1.0f), 3.0);
+                event.setFarPlaneDistance(nfs);
+                event.setNearPlaneDistance(Math.min(event.getNearPlaneDistance(), nfs * 0.02f));
+                event.setCanceled(true);
+            }
+            return;
+        }
+        if (factor <= 0.01f && inside <= 0.01f) {
+            // ранковий туман: біля води й після ночі видимість падає до 60-100 блоків
+            float mist = Seasons.mist();
+            if (mist <= 0.02f) return;
+            float farM = event.getFarPlaneDistance();
+            float tgt = 55.0f;
+            if (farM <= tgt) return;
+            float nfm = Mth.lerp(mist * 0.9f, farM, tgt);
+            event.setFarPlaneDistance(nfm);
+            event.setNearPlaneDistance(Math.min(event.getNearPlaneDistance(), nfm * 0.03f));
+            event.setCanceled(true);
+            return;
+        }
         float far = event.getFarPlaneDistance();
-        float target = TARGET_FAR - 8.0f * Mth.clamp(brown, 0.0f, 1.0f);   // у пилюці торнадо видно ще менше
+        float target = (Seasons.snowing(Seasons.gameTime) ? TARGET_FAR_SNOW : TARGET_FAR_RAIN) - 6.0f * Mth.clamp(brown, 0.0f, 1.0f);   // у пилюці торнадо видно ще менше
         target = Mth.lerp(inside, target, 0.5f);                          // у воронці видно півблока
         if (far <= target) return;
         // туман "дихає": хвилі зливи роблять видимість то трохи більшою, то меншою

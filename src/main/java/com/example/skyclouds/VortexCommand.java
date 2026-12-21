@@ -41,6 +41,7 @@ public final class VortexCommand {
                                                 .executes(ctx -> summonStorm(Storms.Size.LARGE))))
                                 .then(Commands.literal("supercell").executes(ctx -> summonSupercell()))
                                 .then(Commands.literal("snow").executes(ctx -> summonSnow()))
+                                .then(Commands.literal("sandstorm").executes(ctx -> summonSandstorm()))
                                 .then(Commands.literal("squall")
                                         .executes(ctx -> summonSquall(2))
                                         .then(Commands.literal("1").executes(ctx -> summonSquall(1)))
@@ -70,6 +71,16 @@ public final class VortexCommand {
                                                         DoubleArgumentType.getDouble(ctx, "z")))))
                                 .then(Commands.argument("player", com.mojang.brigadier.arguments.StringArgumentType.word())
                                         .executes(ctx -> aimPlayer(com.mojang.brigadier.arguments.StringArgumentType.getString(ctx, "player")))))
+                        .then(Commands.literal("date")
+                                .then(Commands.literal("winter").executes(ctx -> setDate(0, 15)))
+                                .then(Commands.literal("spring").executes(ctx -> setDate(3, 15)))
+                                .then(Commands.literal("summer").executes(ctx -> setDate(6, 15)))
+                                .then(Commands.literal("autumn").executes(ctx -> setDate(9, 15)))
+                                .then(Commands.argument("month", com.mojang.brigadier.arguments.IntegerArgumentType.integer(1, 12))
+                                        .then(Commands.argument("day", com.mojang.brigadier.arguments.IntegerArgumentType.integer(1, 31))
+                                                .executes(ctx -> setDate(
+                                                        com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "month") - 1,
+                                                        com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "day"))))))
                         .then(Commands.literal("debug").executes(ctx -> debug()))
                         .then(Commands.literal("blockwind").executes(ctx -> blockWind()))
                         .then(Commands.literal("tornadoinfo").executes(ctx -> tornadoInfo()))
@@ -117,6 +128,37 @@ public final class VortexCommand {
             Storms.aim(x, z, t, Wind.offsetX(t), Wind.offsetZ(t), Wind.velXAt(t), Wind.velZAt(t));
         }
         say("Summoned storms are heading to " + Math.round(x) + ", " + Math.round(z) + " and will stop near it.");
+        return 1;
+    }
+
+    private static int summonSandstorm() {
+        Minecraft mc = Minecraft.getInstance();
+        LocalPlayer player = mc.player;
+        if (player == null || mc.level == null) return 0;
+        SandStorm.summon(player.getX(), player.getZ(), (float) mc.level.getGameTime());
+        say("A sandstorm wall appears about 1500 blocks away and moves toward you at 1 block per second. "
+                + "Hide inside a building or behind a wall when it arrives.");
+        return 1;
+    }
+
+    /** Перемотує календар на місяць/день цього ж або наступного року, не міняючи час доби (/time add, потрібні права оператора). */
+    private static int setDate(int month, int day) {
+        Minecraft mc = Minecraft.getInstance();
+        LocalPlayer player = mc.player;
+        if (player == null || mc.level == null) return 0;
+        int[] md = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+        int yd = 0;
+        for (int m = 0; m < month; m++) yd += md[m];
+        yd += Math.min(day, md[month]) - 1;
+        long dayTime = mc.level.getDayTime();
+        long cur = GameCalendar.worldDay(dayTime);
+        long target = Math.floorMod((long) yd - 59L - cur, (long) GameCalendar.YEAR);
+        if (target == 0L) {
+            say("It is already that date: " + GameCalendar.describe(dayTime));
+            return 1;
+        }
+        player.connection.sendCommand("time add " + (target * 24000L));
+        say("Date set to " + (month + 1) + "/" + Math.min(day, md[month]) + " (this uses /time add, so it needs operator permissions).");
         return 1;
     }
 

@@ -209,6 +209,22 @@ public final class Net {
         }
     }
 
+    /** Клієнт повідомляє: тут піщана буря із силою inten; exposed це чи гравець без захисту. */
+    public record SandPayload(float inten, boolean exposed) implements CustomPacketPayload {
+        public static final Type<SandPayload> TYPE = new Type<>(loc("sand"));
+        public static final StreamCodec<FriendlyByteBuf, SandPayload> CODEC = StreamCodec.of(
+                (b, p) -> {
+                    b.writeFloat(p.inten);
+                    b.writeBoolean(p.exposed);
+                },
+                b -> new SandPayload(b.readFloat(), b.readBoolean()));
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
     /** Клієнт повідомляє: тут іде сніг із такою силою (0..1) і такою зливою/бурею (0..1). */
     public record SnowPayload(float inten, float heavy) implements CustomPacketPayload {
         public static final Type<SnowPayload> TYPE = new Type<>(loc("snow"));
@@ -282,6 +298,8 @@ public final class Net {
                 (p, ctx) -> ctx.enqueueWork(() -> ServerSide.onBlocks(p, ctx.player())));
         r.playToServer(SensorPayload.TYPE, SensorPayload.CODEC,
                 (p, ctx) -> ctx.enqueueWork(() -> ServerSide.onSensor(p, ctx.player())));
+        r.playToServer(SandPayload.TYPE, SandPayload.CODEC,
+                (p, ctx) -> ctx.enqueueWork(() -> ServerSide.onSand(p, ctx.player())));
         r.playToServer(TempPayload.TYPE, TempPayload.CODEC,
                 (p, ctx) -> ctx.enqueueWork(() -> ServerSide.onTemp(p, ctx.player())));
         r.playToServer(SnowPayload.TYPE, SnowPayload.CODEC,

@@ -90,6 +90,22 @@ final class ClientNet {
 
     private static float hang;
 
+    /** Звіт про піщану бурю: в одиночній грі напряму у вбудований сервер. */
+    static void sendSand(float inten, boolean exposed) {
+        net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+        if (mc.player == null) return;
+        net.minecraft.server.MinecraftServer srv = mc.getSingleplayerServer();
+        if (srv != null) {
+            final java.util.UUID id = mc.player.getUUID();
+            srv.execute(() -> {
+                net.minecraft.server.level.ServerPlayer sp = srv.getPlayerList().getPlayer(id);
+                if (sp != null) ServerSand.hit(sp, inten, exposed);
+            });
+        } else if (serverHasMod) {
+            PacketDistributor.sendToServer(new Net.SandPayload(inten, exposed));
+        }
+    }
+
     /** Звіт про крайню температуру: в одиночній грі напряму у вбудований сервер. */
     static void sendTemp(byte state) {
         net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();

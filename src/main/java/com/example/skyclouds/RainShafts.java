@@ -306,9 +306,10 @@ final class RainShafts {
         float m = 0.5f + 0.34f * (float) Math.sin(ph) + 0.16f * (float) Math.sin(ph * 2.3f + 1.7f);
         m = Mth.clamp(m, 0.0f, 1.0f);
         float fl = 1.0f + 0.45f * flash;
-        int r = Mth.clamp((int) ((108.0f + 108.0f * m) * fl), 0, 255);
-        int g = Mth.clamp((int) ((111.0f + 108.0f * m) * fl), 0, 255);
-        int b = Mth.clamp((int) ((120.0f + 106.0f * m) * fl), 0, 255);
+        boolean snow = Seasons.snowing(Seasons.gameTime);
+        int r = Mth.clamp((int) ((snow ? 170.0f + 78.0f * m : 108.0f + 108.0f * m) * fl), 0, 255);
+        int g = Mth.clamp((int) ((snow ? 174.0f + 76.0f * m : 111.0f + 108.0f * m) * fl), 0, 255);
+        int b = Mth.clamp((int) ((snow ? 186.0f + 69.0f * m : 120.0f + 106.0f * m) * fl), 0, 255);
         int a = Mth.clamp((int) (alpha * 255.0f), 0, 255);
         return (a << 24) | (r << 16) | (g << 8) | b;
     }

@@ -152,6 +152,7 @@ public final class ServerSide {
             ServerDamage.healTick(level);
             WeatherEvents.tick(level);
             ServerSnow.tick(level);
+            ServerSand.tick(level);
         }
     }
 
@@ -199,6 +200,11 @@ public final class ServerSide {
         } else {
             sp.hurt(sp.damageSources().onFire(), 1.0f);
         }
+    }
+
+    static void onSand(Net.SandPayload p, Player player) {
+        if (!(player instanceof ServerPlayer sp) || !budget(sp)) return;
+        ServerSand.hit(sp, p.inten(), p.exposed());
     }
 
     static void onSnow(Net.SnowPayload p, Player player) {
