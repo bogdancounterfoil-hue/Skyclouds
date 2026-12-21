@@ -151,9 +151,8 @@ public final class ServerSide {
         if (level != null) {
             ServerDamage.healTick(level);
             WeatherEvents.tick(level);
-            ServerSnow.tick(level);
             ServerSand.tick(level);
-            ServerIce.tick(level);
+            ServerSeason.tick(level);
         }
     }
 

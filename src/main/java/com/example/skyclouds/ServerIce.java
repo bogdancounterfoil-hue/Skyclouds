@@ -33,8 +33,6 @@ final class ServerIce {
         }
     }
 
-    private static int tick;
-
     private ServerIce() {}
 
     /** Скільки блоків від берега вже замерзло цієї пори (0 = нічого, FULL = усе). */
@@ -73,45 +71,28 @@ final class ServerIce {
         return best;
     }
 
-    static void tick(ServerLevel level) {
-        if (++tick % 4 != 0) return;
-        long dayTime = level.getDayTime();
-        float reach = reach(dayTime);
-        boolean cool = cooling(dayTime);
-        float winter = GameCalendar.winterness(dayTime);
-        // поза зимою й без льоду: нічого рахувати
-        boolean thaw = !cool && winter < 0.99f;
-        if (cool && reach <= 0.0f) return;
-        if (!cool && !thaw) return;
-        for (ServerPlayer sp : level.players()) {
-            for (int k = 0; k < 10; k++) {
-                int x = (int) Math.floor(sp.getX() + (RND.nextDouble() - 0.5) * 150.0);
-                int z = (int) Math.floor(sp.getZ() + (RND.nextDouble() - 0.5) * 150.0);
-                BlockPos probe = new BlockPos(x, 64, z);
-                if (!level.hasChunkAt(probe)) continue;
-                int top = level.getHeight(Heightmap.Types.WORLD_SURFACE, x, z) - 1;
-                BlockPos pos = new BlockPos(x, top, z);
-                BlockState st = level.getBlockState(pos);
-                if (!level.getBlockState(pos.above()).isAir() && !level.getBlockState(pos.above()).is(Blocks.SNOW)) continue;
-                boolean water = st.is(Blocks.WATER) && st.getFluidState().isSource();
-                boolean ice = st.is(Blocks.ICE);
-                if (!water && !ice) continue;
-                // тепле біоми не замерзають
-                if (level.getBiome(pos).value().getBaseTemperature() >= 0.9f) {
-                    continue;
-                }
-                float dist = shoreDistance(level, x, top, z);
-                if (cool) {
-                    if (water && dist <= reach) {
-                        level.setBlock(pos, Blocks.ICE.defaultBlockState(), 3);
-                    }
-                } else if (ice) {
-                    // тане від берега: лишається лід, що далі за (FULL - reach)
-                    if (dist <= FULL - reach) {
-                        level.setBlock(pos, Blocks.WATER.defaultBlockState().setValue(LiquidBlock.LEVEL, 0), 3);
-                    }
-                }
-            }
+    /**
+     * Лід в одній колонці: під час похолодання вода ближче за "досяг" від берега замерзає, під час потепління лід
+     * ближче за (FULL - досяг) тане. cached[0] < 0: відстань до берега ще не рахувалась (її можна ділити між сусідніми колонками).
+     */
+    static void column(ServerLevel level, int x, int z, float reach, boolean cool, float[] cached) {
+        int top = level.getHeight(Heightmap.Types.WORLD_SURFACE, x, z) - 1;
+        BlockPos pos = new BlockPos(x, top, z);
+        BlockState st = level.getBlockState(pos);
+        boolean water = st.is(Blocks.WATER) && st.getFluidState().isSource();
+        boolean ice = st.is(Blocks.ICE);
+        if (cool ? !(water && reach > 0.0f) : !ice) return;
+        BlockState up = level.getBlockState(pos.above());
+        if (!up.isAir() && !up.is(Blocks.SNOW)) return;
+        var biome = level.getBiome(pos).value();
+        if (biome.getBaseTemperature() >= 0.9f) return;            // тепле біоми не замерзають
+        if (!cool && biome.coldEnoughToSnow(pos)) return;           // справжній лід холодних біомів не тане
+        if (cached[0] < 0.0f) cached[0] = shoreDistance(level, x, top, z);
+        float dist = cached[0];
+        if (cool) {
+            if (dist <= reach) level.setBlock(pos, Blocks.ICE.defaultBlockState(), 3);
+        } else if (dist <= FULL - reach) {
+            level.setBlock(pos, Blocks.WATER.defaultBlockState().setValue(LiquidBlock.LEVEL, 0), 3);
         }
     }
 }

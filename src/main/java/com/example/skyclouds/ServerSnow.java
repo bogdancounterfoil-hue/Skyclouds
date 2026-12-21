@@ -47,6 +47,7 @@ final class ServerSnow {
             if (!level.hasChunkAt(probe)) continue;
             int h = level.getHeight(Heightmap.Types.MOTION_BLOCKING, bx, bz);
             BlockPos pos = new BlockPos(bx, h, bz);
+            if (level.getBlockState(pos).is(Blocks.SNOW)) pos = pos.above();
             BlockPos below = pos.below();
             BlockState bs = level.getBlockState(below);
             if (!level.getBlockState(pos).isAir()) continue;
@@ -63,32 +64,59 @@ final class ServerSnow {
         }
     }
 
-    private static int tickCounter;
+    /** Скільки шарів снігу має лежати всюди за календарем (0 = ні, 1..3). Сніг більших заметів приносять бурі (fall). */
+    static int baseLayers(float winter) {
+        return winter > 0.92f ? 3 : (winter > 0.75f ? 2 : (winter > 0.45f ? 1 : 0));
+    }
 
-    /** Танення: раз на 2 с біля кожного гравця, тим швидше, чим тепліше за календарем. */
-    static void tick(ServerLevel level) {
-        if (++tickCounter % 40 != 0) return;
-        float winter = GameCalendar.winterness(level.getDayTime());
-        float melt = 1.0f - winter * 1.5f;                       // взимку 0, навесні й восени повільно, влітку швидко
-        if (melt <= 0.02f) return;
-        for (ServerPlayer sp : level.players()) {
-            int n = 12 + (int) (melt * 40.0f);
-            for (int k = 0; k < n; k++) {
-                int bx = (int) Math.floor(sp.getX() + (RND.nextDouble() - 0.5) * 140.0);
-                int bz = (int) Math.floor(sp.getZ() + (RND.nextDouble() - 0.5) * 140.0);
-                BlockPos probe = new BlockPos(bx, 64, bz);
-                if (!level.hasChunkAt(probe)) continue;
-                int h = level.getHeight(Heightmap.Types.MOTION_BLOCKING, bx, bz);
-                BlockPos top = new BlockPos(bx, h - 1, bz);
-                BlockState st = level.getBlockState(top);
-                if (!st.is(Blocks.SNOW) && !(st.is(Blocks.SNOW_BLOCK) && level.getBlockState(top.below()).is(Blocks.SNOW_BLOCK))) continue;
-                if (level.getBiome(top).value().coldEnoughToSnow(top)) continue;   // справжня зимова місцевість
-                if (RND.nextFloat() > melt) continue;
+    /**
+     * Сезонний сніг в одній колонці будь-якого завантаженого чанка, а не тільки біля гравця:
+     * взимку землю вкриває базовий шар, навесні й влітку замети тануть до цільової глибини.
+     * settle = true: довести колонку до сезонного стану одразу (чанк щойно завантажився), інакше зробити один крок.
+     */
+    static void column(ServerLevel level, int x, int z, float winter, boolean settle) {
+        int target = baseLayers(winter);
+        float melt = Math.max(0.0f, 1.0f - winter * 1.5f);
+        int h = level.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z);
+        BlockPos pos = new BlockPos(x, h, z);
+        // однослойний сніг не має колізії й не рахується висотою: піднімаємося над ним
+        if (level.getBlockState(pos).is(Blocks.SNOW)) pos = pos.above();
+        BlockPos top = pos.below();
+        BlockState topState = level.getBlockState(top);
+        BlockState above = level.getBlockState(pos);
+        // тепле біоми (пустеля, савана, джунглі) сніжного покриву не мають
+        if (level.getBiome(pos).value().getBaseTemperature() >= 0.9f) return;
+        int have = depth(level, top);
+        if (have < target) {
+            if (!above.isAir() || topState.getFluidState().isSource()) return;
+            if (topState.is(Blocks.SNOW) || topState.is(Blocks.SNOW_BLOCK)) {
+                if (topState.is(Blocks.SNOW)) {
+                    int l = topState.getValue(SnowLayerBlock.LAYERS);
+                    level.setBlock(top, l >= 7 ? Blocks.SNOW_BLOCK.defaultBlockState()
+                            : topState.setValue(SnowLayerBlock.LAYERS, Math.min(7, settle ? Math.max(l, target) : l + 1)), 3);
+                }
+                return;
+            }
+            BlockState layer = Blocks.SNOW.defaultBlockState().setValue(SnowLayerBlock.LAYERS, settle ? target : 1);
+            if (layer.canSurvive(level, pos)) level.setBlock(pos, layer, 3);
+        } else if (have > target) {
+            if (level.getBiome(top).value().coldEnoughToSnow(top)) return;   // справжня зимова місцевість: лежить як у ванілі
+            if (!settle && RND.nextFloat() > melt) return;
+            int steps = settle ? 16 : 1;
+            for (int i = 0; i < steps && depth(level, top) > target; i++) {
+                int h2 = level.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z);
+                BlockPos t = new BlockPos(x, h2 - 1, z);
+                BlockState st = level.getBlockState(t);
                 if (st.is(Blocks.SNOW)) {
                     int l = st.getValue(SnowLayerBlock.LAYERS);
-                    level.setBlock(top, l <= 1 ? Blocks.AIR.defaultBlockState() : st.setValue(SnowLayerBlock.LAYERS, l - 1), 3);
+                    int cap2 = depth(level, t) - target;
+                    int drop = settle ? Math.min(l, cap2) : 1;
+                    level.setBlock(t, l - drop <= 0 ? Blocks.AIR.defaultBlockState()
+                            : st.setValue(SnowLayerBlock.LAYERS, l - drop), 3);
+                } else if (st.is(Blocks.SNOW_BLOCK)) {
+                    level.setBlock(t, Blocks.SNOW.defaultBlockState().setValue(SnowLayerBlock.LAYERS, 7), 3);
                 } else {
-                    level.setBlock(top, Blocks.SNOW.defaultBlockState().setValue(SnowLayerBlock.LAYERS, 7), 3);
+                    break;
                 }
             }
         }
