@@ -40,6 +40,8 @@ public final class VortexCommand {
                                         .then(Commands.literal("large")
                                                 .executes(ctx -> summonStorm(Storms.Size.LARGE))))
                                 .then(Commands.literal("supercell").executes(ctx -> summonSupercell()))
+                                .then(Commands.literal("cyclone").executes(ctx -> summonCyclone()))
+                                .then(Commands.literal("hurricane").executes(ctx -> summonCyclone()))
                                 .then(Commands.literal("snow").executes(ctx -> summonSnow()))
                                 .then(Commands.literal("sandstorm").executes(ctx -> summonSandstorm()))
                                 .then(Commands.literal("squall")
@@ -225,6 +227,24 @@ public final class VortexCommand {
         }
         say("A supercell starts forming ahead, about 1500 blocks away. It grows from the existing clouds for about 4 minutes "
                 + "and lives for roughly 15 minutes. To make it arrive faster, set the wind: /vortex wind 8");
+        return 1;
+    }
+
+    private static int summonCyclone() {
+        Minecraft mc = Minecraft.getInstance();
+        LocalPlayer player = mc.player;
+        if (player == null || mc.level == null) return 0;
+        long gameTime = mc.level.getGameTime();
+        // ураган великий (радіус ~2400 блоків): починається за ~3000 блоків попереду за напрямком погляду
+        double yaw = Math.toRadians(player.getYRot());
+        double sx = player.getX() - Math.sin(yaw) * 3000.0;
+        double sz = player.getZ() + Math.cos(yaw) * 3000.0;
+        if (!ClientNet.request(8, 0, sx, sz, 0.0, 0.0, 0.0)) {
+            Storms.summonCyclone(sx, sz, Wind.x(0.0f), Wind.z(0.0f), gameTime, -1, 0.0f);
+        }
+        say("A hurricane starts as a small white cloud about 3000 blocks ahead. It grows for about 10 minutes, "
+                + "then develops spiral rain bands and an eye, and lives for roughly 20 minutes. "
+                + "To make it arrive faster, set the wind: /vortex wind 8");
         return 1;
     }
 
