@@ -33,6 +33,9 @@ final class Lightning {
         final float[] width = new float[MAXSEG];
         int n;
         float flash;
+        boolean ground;       // розряд дістає землі
+        float gx;             // де саме (відносно центру клітки)
+        float gz;
     }
 
     private static final Map<Long, Bolt> CACHE = new HashMap<>();
@@ -82,6 +85,12 @@ final class Lightning {
                 if (age < 3.0f && HEARD.add(key)) {
                     if (HEARD.size() > 400) HEARD.clear();
                     if (b.n > 0) Thunder.schedule(c.cx + b.seg[0], c.cz + b.seg[2], (long) start);
+                    if (b.ground) {
+                        float sx = c.cx + b.gx;
+                        float sz = c.cz + b.gz;
+                        ClientNet.sendStrike(sx + Wind.offsetX((long) time), sz + Wind.offsetZ((long) time),
+                                Storms.rainIntensity(sx, sz, time));
+                    }
                 }
                 b.flash = f;
                 NOW.add(b);
@@ -184,6 +193,16 @@ final class Lightning {
             } else {
                 flatCrawl(b, P, 16 + (int) (next() * 12), 1.0f, 2);
             }
+        }
+        if (toGround && b.n > 0) {
+            // точка удару: кінець найнижчого сегмента
+            float lowY = Float.MAX_VALUE;
+            for (int i = 0; i < b.n; i++) {
+                int o = i * 6;
+                if (b.seg[o + 1] < lowY) { lowY = b.seg[o + 1]; b.gx = b.seg[o]; b.gz = b.seg[o + 2]; }
+                if (b.seg[o + 4] < lowY) { lowY = b.seg[o + 4]; b.gx = b.seg[o + 3]; b.gz = b.seg[o + 5]; }
+            }
+            b.ground = lowY <= groundY + 6.0f;
         }
         return b;
     }

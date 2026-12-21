@@ -112,7 +112,7 @@ public final class SandStorm {
         }
         long gt = lv.getGameTime();
         float time = (float) gt;
-        if (gt % 20L == 0L && desert(lv, p.blockPosition())) spawn(p.getX(), p.getZ(), time);
+        if (gt % 20L == 0L && CloudConfig.SANDSTORMS.get() && desert(lv, p.blockPosition())) spawn(p.getX(), p.getZ(), time);
         EVENTS.removeIf(e -> !e.alive(time));
         float best = 0.0f;
         Ev bestEv = null;

@@ -17,6 +17,7 @@ public class SkyCloudsMod {
 
     public SkyCloudsMod(IEventBus modBus, ModContainer container) {
         container.registerConfig(ModConfig.Type.CLIENT, CloudConfig.SPEC);
+        container.registerConfig(ModConfig.Type.COMMON, WorldConfig.SPEC);
         modBus.addListener(Net::register);
         ModBlocks.register(modBus);
         if (FMLEnvironment.dist == Dist.CLIENT) modBus.addListener(ClientBlocks::renderers);

@@ -38,7 +38,7 @@ final class ServerIce {
     /** Скільки блоків від берега вже замерзло цієї пори (0 = нічого, FULL = усе). */
     static float reach(long dayTime) {
         float c = GameCalendar.winterness(dayTime);
-        return Math.max(0.0f, c - 0.30f) / 0.70f * FULL;
+        return Math.max(0.0f, c - 0.30f) / 0.70f * FULL * WorldConfig.ICE_REACH.get().floatValue();
     }
 
     /** true, якщо зараз пора похолодання (до пікового холоду середини січня). */
@@ -91,7 +91,7 @@ final class ServerIce {
         float dist = cached[0];
         if (cool) {
             if (dist <= reach) level.setBlock(pos, Blocks.ICE.defaultBlockState(), 3);
-        } else if (dist <= FULL - reach) {
+        } else if (dist <= FULL * WorldConfig.ICE_REACH.get().floatValue() - reach) {
             level.setBlock(pos, Blocks.WATER.defaultBlockState().setValue(LiquidBlock.LEVEL, 0), 3);
         }
     }

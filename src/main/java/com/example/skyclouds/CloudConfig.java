@@ -77,6 +77,22 @@ public final class CloudConfig {
             .comment("Wind pushes particles (torch flames, smoke, sparks)")
             .define("windParticles", true);
 
+    public static final ModConfigSpec.BooleanValue SANDSTORMS = B
+            .comment("Sandstorms can roll over deserts and badlands")
+            .define("sandstorms", true);
+
+    public static final ModConfigSpec.BooleanValue MORNING_MIST = B
+            .comment("Mist in the early morning")
+            .define("morningMist", true);
+
+    public static final ModConfigSpec.BooleanValue BODY_TEMPERATURE = B
+            .comment("Body temperature system (hot and cold damage, the square next to the hotbar)")
+            .define("bodyTemperature", true);
+
+    public static final ModConfigSpec.BooleanValue ICE_DUST = B
+            .comment("Sparkling ice crystals in the air on freezing winter mornings")
+            .define("iceDust", true);
+
     public static final ModConfigSpec SPEC = B.build();
 
     private CloudConfig() {}

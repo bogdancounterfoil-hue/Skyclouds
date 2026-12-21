@@ -39,7 +39,7 @@ public final class Temperature {
         ClientLevel lv = mc.level;
         LocalPlayer p = mc.player;
         if (lv == null || p == null || mc.isPaused()) return;
-        if (p.isCreative() || p.isSpectator() || !CloudConfig.ENABLED.get()) {
+        if (p.isCreative() || p.isSpectator() || !CloudConfig.ENABLED.get() || !CloudConfig.BODY_TEMPERATURE.get()) {
             body *= 0.95f;
             return;
         }

@@ -78,9 +78,9 @@ public final class ServerSeason {
             for (int k = 0; k < 6; k++) {
                 int x = cp.getMinBlockX() + RND.nextInt(16);
                 int z = cp.getMinBlockZ() + RND.nextInt(16);
-                ServerSnow.column(level, x, z, winter, false);
+                if (WorldConfig.SEASONAL_SNOW.get()) ServerSnow.column(level, x, z, winter, false);
                 cached[0] = -1.0f;
-                ServerIce.column(level, x, z, reach, cool, cached);
+                if (WorldConfig.FREEZING_WATER.get()) ServerIce.column(level, x, z, reach, cool, cached);
             }
         }
     }
@@ -96,8 +96,8 @@ public final class ServerSeason {
                     for (int dz = 0; dz < 2; dz++) {
                         int x = cp.getMinBlockX() + bx + dx;
                         int z = cp.getMinBlockZ() + bz + dz;
-                        ServerSnow.column(level, x, z, winter, true);
-                        ServerIce.column(level, x, z, reach, cool, cached);
+                        if (WorldConfig.SEASONAL_SNOW.get()) ServerSnow.column(level, x, z, winter, true);
+                        if (WorldConfig.FREEZING_WATER.get()) ServerIce.column(level, x, z, reach, cool, cached);
                     }
                 }
             }

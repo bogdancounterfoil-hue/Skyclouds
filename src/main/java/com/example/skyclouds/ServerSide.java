@@ -153,6 +153,7 @@ public final class ServerSide {
             WeatherEvents.tick(level);
             ServerSand.tick(level);
             ServerSeason.tick(level);
+            ServerFlood.tick(level);
         }
     }
 
@@ -205,6 +206,17 @@ public final class ServerSide {
     static void onSand(Net.SandPayload p, Player player) {
         if (!(player instanceof ServerPlayer sp) || !budget(sp)) return;
         ServerSand.hit(sp, p.inten(), p.exposed());
+    }
+
+    static void onStrike(Net.StrikePayload p, Player player) {
+        if (!(player instanceof ServerPlayer sp) || !budget(sp)) return;
+        if (Math.abs(p.x() - sp.getX()) > 90.0 || Math.abs(p.z() - sp.getZ()) > 90.0) return;
+        ServerLightning.strike(sp.serverLevel(), p.x(), p.z(), Math.max(0.0f, Math.min(1.0f, p.wet())));
+    }
+
+    static void onRain(Net.RainPayload p, Player player) {
+        if (!(player instanceof ServerPlayer sp) || !budget(sp)) return;
+        ServerFlood.rain(sp, Math.max(0.0f, Math.min(1.0f, p.inten())), Math.max(0.0f, Math.min(1.0f, p.heavy())), p.freezing());
     }
 
     static void onSnow(Net.SnowPayload p, Player player) {

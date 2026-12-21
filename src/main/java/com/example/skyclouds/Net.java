@@ -241,6 +241,40 @@ public final class Net {
         }
     }
 
+    /** Клієнт повідомляє: блискавка вдарила в землю тут (x, z), де вологість опадів wet 0..1. */
+    public record StrikePayload(double x, double z, float wet) implements CustomPacketPayload {
+        public static final Type<StrikePayload> TYPE = new Type<>(loc("strike"));
+        public static final StreamCodec<FriendlyByteBuf, StrikePayload> CODEC = StreamCodec.of(
+                (b, p) -> {
+                    b.writeDouble(p.x);
+                    b.writeDouble(p.z);
+                    b.writeFloat(p.wet);
+                },
+                b -> new StrikePayload(b.readDouble(), b.readDouble(), b.readFloat()));
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
+    /** Клієнт повідомляє: тут іде дощ із силою inten, зливою heavy; freezing = холодний дощ. */
+    public record RainPayload(float inten, float heavy, boolean freezing) implements CustomPacketPayload {
+        public static final Type<RainPayload> TYPE = new Type<>(loc("rain"));
+        public static final StreamCodec<FriendlyByteBuf, RainPayload> CODEC = StreamCodec.of(
+                (b, p) -> {
+                    b.writeFloat(p.inten);
+                    b.writeFloat(p.heavy);
+                    b.writeBoolean(p.freezing);
+                },
+                b -> new RainPayload(b.readFloat(), b.readFloat(), b.readBoolean()));
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
     /** Показання анемометра: позиція блока й рівень редстоун-сигналу 0..15. */
     public record SensorPayload(long pos, int power) implements CustomPacketPayload {
         public static final Type<SensorPayload> TYPE = new Type<>(loc("sensor"));
@@ -300,6 +334,10 @@ public final class Net {
                 (p, ctx) -> ctx.enqueueWork(() -> ServerSide.onSensor(p, ctx.player())));
         r.playToServer(SandPayload.TYPE, SandPayload.CODEC,
                 (p, ctx) -> ctx.enqueueWork(() -> ServerSide.onSand(p, ctx.player())));
+        r.playToServer(StrikePayload.TYPE, StrikePayload.CODEC,
+                (p, ctx) -> ctx.enqueueWork(() -> ServerSide.onStrike(p, ctx.player())));
+        r.playToServer(RainPayload.TYPE, RainPayload.CODEC,
+                (p, ctx) -> ctx.enqueueWork(() -> ServerSide.onRain(p, ctx.player())));
         r.playToServer(TempPayload.TYPE, TempPayload.CODEC,
                 (p, ctx) -> ctx.enqueueWork(() -> ServerSide.onTemp(p, ctx.player())));
         r.playToServer(SnowPayload.TYPE, SnowPayload.CODEC,

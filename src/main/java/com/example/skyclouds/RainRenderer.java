@@ -261,6 +261,8 @@ final class RainRenderer {
             if (gameTime % 16L == 0L && level.canSeeSky(pos)) ClientNet.sendSnow(inten, heavy);
             return;
         }
+        // на сервер раз на 2 с іде звіт про дощ (повені й холодний дощ)
+        if (gameTime % 16L == 0L && inten > 0.2f && level.canSeeSky(pos)) ClientNet.sendRain(inten, heavy, Seasons.freezingRain());
         // сильний вітер (або густа злива): гучні удари крапель по землі, дахах і склу
         double lwx = Wind.localX();
         double lwz = Wind.localZ();

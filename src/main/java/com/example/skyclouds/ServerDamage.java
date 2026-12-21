@@ -110,12 +110,64 @@ final class ServerDamage {
     /** Вітер циклону ламає картини й рамки на відкритих стінах поруч (x, y, z) з імовірністю від швидкості. */
     static void hangingWind(ServerLevel sl, double x, double y, double z, float mph) {
         if (sl == null || mph < 60.0f) return;
+        windTrees(sl, x, z, mph);
         net.minecraft.world.phys.AABB box = new net.minecraft.world.phys.AABB(x - 40.0, y - 30.0, z - 40.0, x + 40.0, y + 30.0, z + 40.0);
         float p = Math.min(0.25f, (mph - 55.0f) / 100.0f * 0.12f);
         for (net.minecraft.world.entity.decoration.HangingEntity e :
                 sl.getEntitiesOfClass(net.minecraft.world.entity.decoration.HangingEntity.class, box)) {
             if (!sl.canSeeSky(e.blockPosition())) continue;
             if (Math.random() < p) e.hurt(sl.damageSources().generic(), 4.0f);
+        }
+    }
+
+    /**
+     * Дуже сильний вітер ламає дерева: стовбур ламається на висоті 1-2 блоків над землею, верхівка й листя падають
+     * предметами (дерево, паличка, саджанець). Потрібен відкритий стовбур під небом, вітер від ~75 миль/год.
+     */
+    static void windTrees(ServerLevel sl, double x, double z, float mph) {
+        if (!WorldConfig.WIND_TREES.get() || mph < 75.0f) return;
+        float p = Math.min(0.5f, (mph - 70.0f) / 150.0f);
+        for (int k = 0; k < 4; k++) {
+            if (Math.random() > p) continue;
+            int bx = (int) Math.floor(x + (Math.random() - 0.5) * 90.0);
+            int bz = (int) Math.floor(z + (Math.random() - 0.5) * 90.0);
+            if (!sl.hasChunkAt(new BlockPos(bx, 64, bz))) continue;
+            int h = sl.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING, bx, bz);
+            BlockPos log = null;
+            for (int i = 0; i < 28; i++) {
+                BlockPos t = new BlockPos(bx, h - 1 - i, bz);
+                BlockState s = sl.getBlockState(t);
+                if (s.is(net.minecraft.tags.BlockTags.LOGS)) {
+                    log = t;
+                    break;
+                }
+                if (!s.is(net.minecraft.tags.BlockTags.LEAVES) && !s.isAir()) break;
+            }
+            if (log == null) continue;
+            BlockPos base = log;
+            while (sl.getBlockState(base.below()).is(net.minecraft.tags.BlockTags.LOGS)) base = base.below();
+            if (!sl.getBlockState(base.below()).is(net.minecraft.tags.BlockTags.DIRT)) continue;   // справжнє дерево на ґрунті
+            int snap = base.getY() + 1 + (int) (Math.random() * 2.0);
+            int broken = 0;
+            for (int yy = snap; yy < snap + 30 && broken < 60; yy++) {
+                BlockPos c = new BlockPos(bx, yy, bz);
+                if (sl.getBlockState(c).is(net.minecraft.tags.BlockTags.LOGS)) {
+                    sl.destroyBlock(c, true);
+                    broken++;
+                }
+            }
+            // листя навколо верхньої частини
+            for (int dx = -3; dx <= 3 && broken < 120; dx++) {
+                for (int dz = -3; dz <= 3 && broken < 120; dz++) {
+                    for (int yy = snap + 1; yy < snap + 22 && broken < 120; yy++) {
+                        BlockPos c = new BlockPos(bx + dx, yy, bz + dz);
+                        if (sl.getBlockState(c).is(net.minecraft.tags.BlockTags.LEAVES) && Math.random() < 0.75) {
+                            sl.destroyBlock(c, true);
+                            broken++;
+                        }
+                    }
+                }
+            }
         }
     }
 

@@ -17,7 +17,7 @@ public final class TemperatureHud {
     public static void onGui(RenderGuiLayerEvent.Post event) {
         if (!event.getName().equals(VanillaGuiLayers.HOTBAR)) return;
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null || mc.player.isSpectator() || !CloudConfig.ENABLED.get()) return;
+        if (mc.player == null || mc.player.isSpectator() || !CloudConfig.ENABLED.get() || !CloudConfig.BODY_TEMPERATURE.get()) return;
         GuiGraphics g = event.getGuiGraphics();
         int x = g.guiWidth() / 2 + 96;
         int y = g.guiHeight() - 20;

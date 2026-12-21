@@ -36,7 +36,7 @@ final class ServerSand {
             sp.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 60, inten > 0.6f ? 2 : 1, false, false));
             if (inten > 0.45f) sp.addEffect(new MobEffectInstance(MobEffects.BLINDNESS, 60, 0, false, false));
         }
-        bury(level, sp.getX(), sp.getZ(), inten);
+        if (WorldConfig.SAND_DRIFTS.get()) bury(level, sp.getX(), sp.getZ(), inten);
     }
 
     private static void bury(ServerLevel level, double x, double z, float inten) {

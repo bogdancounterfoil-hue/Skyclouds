@@ -61,6 +61,7 @@ public final class Seasons {
      * влітку легкий, узимку помірний. Розсіюється до полудня.
      */
     public static float mist() {
+        if (!CloudConfig.MORNING_MIST.get()) return 0.0f;
         long tod = Math.floorMod(dayTime, 24000L);
         float w;
         if (tod >= 22000L) w = (tod - 22000L) / 2000.0f;
@@ -70,6 +71,12 @@ public final class Seasons {
         int s = GameCalendar.season(dayTime);
         float seasonal = s == 1 || s == 3 ? 1.0f : (s == 0 ? 0.7f : 0.45f);
         return Math.round(w * seasonal * 50.0f) / 50.0f;
+    }
+
+    /** Холодний дощ: пора між осінню й зимою, коли опади ще дощ, але вже біля нуля. */
+    public static boolean freezingRain() {
+        float w = winter();
+        return w > 0.10f && w <= 0.30f;
     }
 
     public static void forceSnow(long gameTime, long ticks) {
