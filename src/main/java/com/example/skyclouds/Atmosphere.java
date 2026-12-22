@@ -137,7 +137,10 @@ final class Atmosphere {
     /** Ймовірність появи звичайної грози в клітці за слот (0..1): росте разом із перевищенням порогу нестабільності. */
     static float stormPotential(float x, float z, float time) {
         float e = lift(x, z, time) - 0.26f;
-        return Mth.clamp(e * 2.4f, 0.0f, 1.0f);
+        float convective = Mth.clamp(e * 2.4f, 0.0f, 1.0f);
+        // фронтальні опади (взимку дощ чи сніг без грози): невеликі клітки з'являються й за низького CAPE, біля фронту частіше
+        float frontal = Mth.clamp(0.55f + 0.30f * front(x, z, time), 0.0f, 0.85f);
+        return Math.max(convective, frontal);
     }
 
     /** Суперкомірка потребує і високого CAPE, і сильного зсуву вітру. */
