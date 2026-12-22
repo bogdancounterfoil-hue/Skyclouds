@@ -33,8 +33,12 @@ final class ServerSnow {
     }
 
     /** Сніг іде біля (x, z) із силою inten і бурею heavy. */
+    // ігровий час останнього звіту про справжній снігопад: без нього сезонний покрив не росте
+    static long lastFall = Long.MIN_VALUE / 2;
+
     static void fall(ServerLevel level, double x, double z, float inten, float heavy) {
         if (inten < 0.05f) return;
+        lastFall = level.getGameTime();
         long dayTime = level.getDayTime();
         float winter = GameCalendar.winterness(dayTime);
         // максимальна глибина заметів у шарах: узимку під час бурі до ~7 блоків, влітку 1-2 шари
@@ -116,6 +120,8 @@ final class ServerSnow {
         if (level.getBiome(pos).value().getBaseTemperature() >= 0.9f) return;
         int have = depth(level, top);
         if (have < target) {
+            // сніг не з'являється з нізвідки: покрив росте лише поки десь у світі йде справжній снігопад
+            if (settle || level.getGameTime() - lastFall > 4800L) return;
             if (!above.isAir() || topState.getFluidState().isSource()) return;
             if (topState.is(Blocks.SNOW) || topState.is(Blocks.SNOW_BLOCK)) {
                 if (topState.is(Blocks.SNOW)) {

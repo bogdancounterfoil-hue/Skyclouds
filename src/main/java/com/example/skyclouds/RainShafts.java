@@ -52,7 +52,7 @@ final class RainShafts {
     /** Поблизу камери завіса зникає, щоб не закривати огляд. */
     private static float near(float rx, float rz) {
         float d = Mth.sqrt(rx * rx + rz * rz);
-        return Storms.smooth01((d - 10.0f) / 60.0f);
+        return Storms.smooth01((d - 2.0f) / 10.0f);
     }
 
     static void render(Vec3 cam, float partial, float time, int cloudBase, int groundY,
@@ -64,8 +64,8 @@ final class RainShafts {
         int quads = 0;
 
         // усередині зони дощу завіси не видно зовсім: там лише дощ і туман
-        float inside = Math.max(Storms.fogFactor((float) (cam.x - ox), (float) (cam.z - oz), time), StormFog.inside());
-        float outside = 1.0f - 0.65f * Storms.smooth01(inside / 0.45f);   // у дощі завіси лишаються видимими на відстані
+        // невидимість зсередини рахується для кожної замкненої завіси окремо (див. emit): ззовні вони завжди видимі
+        float outside = 1.0f;
         for (int i = 0; i < Storms.activeSize(); i++) {
             Storms.Cell c = Storms.active(i);
             float amp = c.amp(time);
@@ -296,6 +296,24 @@ final class RainShafts {
         float fall = time * 0.0065f;
         int segs = closed ? n : n - 1;
         int quads = 0;
+        if (closed) {
+            // камера (0,0) усередині контуру: завіса поступово зникає за кілька блоків від стінки, зовні видима повністю
+            boolean in = false;
+            float minD2 = Float.MAX_VALUE;
+            for (int i = 0, j = n - 1; i < n; j = i++) {
+                float xi = PX[i], zi = PZ[i], xj = PX[j], zj = PZ[j];
+                if ((zi > 0.0f) != (zj > 0.0f) && 0.0f < (xj - xi) * (0.0f - zi) / (zj - zi) + xi) in = !in;
+                float ex = xj - xi, ez = zj - zi;
+                float l2 = ex * ex + ez * ez;
+                float u = l2 > 1.0e-4f ? Mth.clamp(-(xi * ex + zi * ez) / l2, 0.0f, 1.0f) : 0.0f;
+                float qx = xi + ex * u, qz = zi + ez * u;
+                minD2 = Math.min(minD2, qx * qx + qz * qz);
+            }
+            if (in) {
+                float k = Storms.smooth01(Mth.sqrt(minD2) / 8.0f);
+                for (int i = 0; i < n; i++) PA[i] *= 1.0f - k;
+            }
+        }
 
         for (int i = 0; i < segs; i++) {
             int j = closed ? (i + 1) % n : i + 1;

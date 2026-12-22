@@ -97,7 +97,6 @@ public final class ServerSeason {
                         int x = cp.getMinBlockX() + bx + dx;
                         int z = cp.getMinBlockZ() + bz + dz;
                         if (WorldConfig.SEASONAL_SNOW.get()) ServerSnow.column(level, x, z, winter, true);
-                        if (WorldConfig.FREEZING_WATER.get()) ServerIce.column(level, x, z, reach, cool, cached);
                     }
                 }
             }

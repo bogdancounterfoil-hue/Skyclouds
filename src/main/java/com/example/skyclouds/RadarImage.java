@@ -154,6 +154,16 @@ final class RadarImage {
             }
             if (c.tor && c.sup) v = Math.max(v, hookCore(c, xs, zs, time, v));
         }
+        if (v < 0.14f) {
+            // звичайна хмарність без грози: слабке ехо (дрібні хмарки, легка мряка), щоб радар не був порожнім під хмарою
+            float base = 1.0f - CloudConfig.COVERAGE.get().floatValue();
+            float d = CloudRenderer.density(xs, zs, time, 8, Storms.intensity(xs, zs, time));
+            float t = Math.max(0.0f, Math.min(1.0f, (d - base) / 0.25f));
+            if (t > 0.12f) {
+                float n = noise(xs, zs, 40.0f, 311) * 0.6f + noise(xs, zs, 14.0f, 312) * 0.4f;
+                v = Math.max(v, 0.045f + 0.085f * t * (0.55f + 0.9f * n));
+            }
+        }
         float h = Storms.hailAt(xs, zs, time);
         if (h > 0.5f) {
             float n = noise(xs, zs, 30.0f, 91);
