@@ -81,6 +81,7 @@ public final class ServerSeason {
                 if (WorldConfig.SEASONAL_SNOW.get()) ServerSnow.column(level, x, z, winter, false);
                 cached[0] = -1.0f;
                 if (WorldConfig.FREEZING_WATER.get()) ServerIce.column(level, x, z, reach, cool, cached);
+                if (WorldConfig.DROUGHT.get()) ServerDrought.column(level, x, z, dayTime);
             }
         }
     }

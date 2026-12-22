@@ -45,6 +45,14 @@ public final class WorldConfig {
             .comment("Sandstorms pile sand near players (it blows away after the storm)")
             .define("sandDrifts", true);
 
+    public static final ModConfigSpec.BooleanValue DROUGHT = B
+            .comment("Summer droughts: grass and flowers wither, lawns turn to dirt, rare dry-season wildfires")
+            .define("drought", true);
+
+    public static final ModConfigSpec.BooleanValue WIND_PROJECTILES = B
+            .comment("Strong wind carries arrows and thrown things and pushes elytra flyers")
+            .define("windProjectiles", true);
+
     public static final ModConfigSpec SPEC = B.build();
 
     private WorldConfig() {}

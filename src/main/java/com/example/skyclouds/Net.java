@@ -119,6 +119,21 @@ public final class Net {
         }
     }
 
+    /** Вітер біля гравця (блоків за тік): сервер зносить ним стріли й метальні снаряди поруч. */
+    public record GustPayload(float vx, float vz) implements CustomPacketPayload {
+        public static final Type<GustPayload> TYPE = new Type<>(loc("gust"));
+        public static final StreamCodec<FriendlyByteBuf, GustPayload> CODEC = StreamCodec.of(
+                (b, p) -> {
+                    b.writeFloat(p.vx);
+                    b.writeFloat(p.vz);
+                }, b -> new GustPayload(b.readFloat(), b.readFloat()));
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
     /** Клієнт просить виконати команду. kind: 0..3 як у SummonPayload, 4 kill, 5 wind <speed>, 6 wind auto, 7 aim (a, b = точка), 8 циклон. */
     public record RequestPayload(byte kind, int param, double x, double z, double a, double b, double speed)
             implements CustomPacketPayload {
@@ -324,6 +339,8 @@ public final class Net {
         r.playToClient(AimPayload.TYPE, AimPayload.CODEC, (p, ctx) -> ctx.enqueueWork(() -> ClientNet.onAim(p)));
         r.playToServer(HangPayload.TYPE, HangPayload.CODEC,
                 (p, ctx) -> ctx.enqueueWork(() -> ServerSide.onHang(p, ctx.player())));
+        r.playToServer(GustPayload.TYPE, GustPayload.CODEC,
+                (p, ctx) -> ctx.enqueueWork(() -> ServerSide.onGust(p, ctx.player())));
         r.playToServer(RequestPayload.TYPE, RequestPayload.CODEC,
                 (p, ctx) -> ctx.enqueueWork(() -> ServerSide.onRequest(p, ctx.player())));
         r.playToServer(ScourPayload.TYPE, ScourPayload.CODEC,

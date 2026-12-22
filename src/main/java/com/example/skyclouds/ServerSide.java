@@ -154,10 +154,18 @@ public final class ServerSide {
             ServerSand.tick(level);
             ServerSeason.tick(level);
             ServerFlood.tick(level);
+            ServerGust.tick(level);
         }
     }
 
     // ------------------------------------------------------------------------------------ зміни світу
+
+    static void onGust(Net.GustPayload p, Player player) {
+        if (!(player instanceof ServerPlayer sp) || !budget(sp)) return;
+        double vx = Math.max(-3.0, Math.min(3.0, p.vx()));
+        double vz = Math.max(-3.0, Math.min(3.0, p.vz()));
+        ServerGust.set(sp.getUUID(), vx, vz, sp.level().getGameTime());
+    }
 
     static void onHang(Net.HangPayload p, Player player) {
         if (!(player instanceof ServerPlayer sp) || !budget(sp)) return;
