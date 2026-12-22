@@ -444,7 +444,9 @@ public final class Storms {
         float cyPeak = 100.0f;      // пікова швидкість вітру біля стіни ока, миль/год
 
         float cyEye(float time) {
-            return Math.max(18.0f, curRadius(time) * 0.075f);
+            // при розпаді циклон стискається, а око розширюється й розпадається: не обривається, а поступово розсіюється
+            float l = life(time);
+            return Math.max(18.0f, curRadius(time) * 0.075f * (1.0f + 0.8f * (1.0f - l)) / (0.55f + 0.45f * l));
         }
 
         float cyRot(float time) {
@@ -657,7 +659,7 @@ public final class Storms {
         /** Поточний радіус: у процесі формування шторм росте в ширину. */
         float curRadius(float time) {
             // суперкомірка й шквал починають малою хмарою й ростуть; решта як було
-            return radius * (cy ? 0.06f + 0.94f * grow(time) : (sup || sq) ? 0.08f + 0.92f * grow(time) : 0.35f + 0.65f * grow(time));
+            return radius * (cy ? (0.06f + 0.94f * grow(time)) * (0.55f + 0.45f * life(time)) : (sup || sq) ? 0.08f + 0.92f * grow(time) : 0.35f + 0.65f * grow(time));
         }
 
         /** Центр зони дощу. У суперкомірки він зміщений убік від центру. */
@@ -875,7 +877,7 @@ public final class Storms {
         }
         float ph1 = id >= 0 ? fph1 : (float) (Math.random() * 6.2832);
         Cell c = new Cell(id >= 0 ? id : nextId++, (float) (worldX - windX), (float) (worldZ - windZ), (float) gameTime,
-                2400.0f, 7200.0f, 24000.0f, 4000.0f, ph1, 0.0f, false, false, 0.0f);
+                2400.0f, 7200.0f, 24000.0f, 10000.0f, ph1, 0.0f, false, false, 0.0f);
         c.cy = true;
         lastSeen = -1.0f;
         SUMMONED.add(c);
@@ -1140,7 +1142,7 @@ public final class Storms {
                     float start = (s + rnd(ix, iz, s, 71)) * HC_SLOT;
                     float form = 12000.0f;
                     float hold = 36000.0f;
-                    float die = 10000.0f;
+                    float die = 16000.0f;
                     if (time < start - 40.0f || time > start + form + hold + die) continue;
                     float cx = (ix + 0.2f + 0.6f * rnd(ix, iz, s, 72)) * HC_CELL;
                     float cz = (iz + 0.2f + 0.6f * rnd(ix, iz, s, 73)) * HC_CELL;

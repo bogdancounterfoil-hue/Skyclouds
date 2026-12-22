@@ -47,6 +47,24 @@ final class Projection {
         return (d0 + (dmax - d0) * x / (1.0f + x)) / d;
     }
 
+    /**
+     * Копія матриці перспективи з дальньою площиною на far блоків (ближня лишається та сама): так суперкомірка
+     * малюється на справжній відстані й при наближенні росте й зміщується як справжня, а не «втікає» як скайбокс.
+     */
+    static Matrix4f extendFar(Matrix4f proj, float farWanted) {
+        float a = proj.m22();
+        float b = proj.m32();
+        if (Math.abs(a - 1.0f) < 1.0e-9f || Math.abs(a + 1.0f) < 1.0e-9f) return proj;
+        float n = b / (a - 1.0f);
+        float f = b / (a + 1.0f);
+        if (!(n > 1.0e-3f) || !(f > n) || f >= farWanted || Float.isNaN(f)) return proj;
+        float d = farWanted - n;
+        Matrix4f m = new Matrix4f(proj);
+        m.m22(-(farWanted + n) / d);
+        m.m32(-2.0f * farWanted * n / d);
+        return m;
+    }
+
     static float cellScale(float far, float centerDist, Storms.Cell c) {
         return scaleFor(far, centerDist + 1.5f * c.radius + 250.0f + (c.sup ? SupercellRenderer.TOWER : 0.0f));
     }

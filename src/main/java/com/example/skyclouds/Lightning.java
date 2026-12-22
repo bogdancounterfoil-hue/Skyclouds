@@ -320,6 +320,7 @@ final class Lightning {
         if (NOW.isEmpty()) return;
         double ox = Wind.x(partial);
         double oz = Wind.z(partial);
+        proj = Projection.extendFar(proj, 12000.0f);
         float far = Projection.far(proj);
 
         BufferBuilder bb = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);

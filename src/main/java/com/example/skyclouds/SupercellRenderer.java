@@ -181,6 +181,7 @@ final class SupercellRenderer {
             }
         }
 
+        projection = Projection.extendFar(projection, 12000.0f);
         float far = Projection.far(projection);
         long tick = (long) (time / REBUILD);
         boolean builtOne = false;

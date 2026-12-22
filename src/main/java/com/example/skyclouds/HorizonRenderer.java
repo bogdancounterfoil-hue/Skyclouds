@@ -191,7 +191,7 @@ final class HorizonRenderer {
                 float inv = 1.0f / Mth.sqrt(gx * gx + 1.0f + gz * gz);
                 float lit = Mth.clamp((0.892f - gx * 0.367f - gz * 0.262f) * inv, 0.0f, 1.0f);
                 float sh = jShade[idx];
-                top[idx] = CloudRenderer.color(Math.min(1.0f, sh * (0.66f + 0.42f * lit)), jAlpha[idx]);
+                top[idx] = CloudRenderer.color(Math.min(0.88f, sh * (0.62f + 0.30f * lit)), jAlpha[idx]);
                 belly[idx] = CloudRenderer.color(sh * 0.80f, jAlpha[idx]);
             }
         }

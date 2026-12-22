@@ -85,11 +85,17 @@ public final class CloudRenderer {
 
         // висота хмар відносно місцевості: у плоскому світі (земля на -60) це рівно налаштування,
         // у звичайному піднімається разом із рівнем землі, щоб низ суперкомірки не опинявся в пагорбах
-        if (heightOffset == Integer.MIN_VALUE) {
+        // перші секунди після входу карта висот може бути ще порожньою (мінімум світу): тоді хмари опинялися
+        // за 20 блоків від землі. Беремо лише справжню висоту й ще кілька разів перевіряємо, лише піднімаючи хмари.
+        if (heightOffset == Integer.MIN_VALUE || (heightChecks < 6 && gameTime % 100L == 0L)) {
             BlockPos gp = BlockPos.containing(cam.x, cam.y, cam.z);
             if (level.hasChunkAt(gp)) {
                 int g = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, gp.getX(), gp.getZ());
-                heightOffset = Mth.clamp(g + 60, 0, 200);
+                if (g > level.getMinBuildHeight() + 2) {
+                    int off = Mth.clamp(g + 60, 0, 200);
+                    if (heightOffset == Integer.MIN_VALUE || off > heightOffset) heightOffset = off;
+                    heightChecks++;
+                }
             }
         }
         int height = CloudConfig.HEIGHT.get() + (heightOffset == Integer.MIN_VALUE ? 0 : heightOffset);
@@ -231,6 +237,7 @@ public final class CloudRenderer {
         RainbowRenderer.clear();
         Hail.clear();
         heightOffset = Integer.MIN_VALUE;
+        heightChecks = 0;
         RainShafts.clear();
         Lightning.clear();
         RainRenderer.clear();
@@ -480,7 +487,7 @@ public final class CloudRenderer {
                     float gz = (hgt[idx + 1] - hgt[idx - 1]) / (2.0f * cell);
                     float inv = 1.0f / Mth.sqrt(gx * gx + 1.0f + gz * gz);
                     float lit = Mth.clamp((LY - gx * LX - gz * LZ) * inv, 0.0f, 1.0f);
-                    top[idx] = (0.60f + 0.40f * lit) * dark[idx];
+                    top[idx] = Math.min(0.90f, (0.58f + 0.32f * lit) * dark[idx]);
                 }
             }
 
@@ -606,6 +613,7 @@ public final class CloudRenderer {
      * Плюс повільні регіональні хвилі (хмари то густішають, то розсіюються) і вплив шторму.
      */
     private static int heightOffset = Integer.MIN_VALUE;
+    private static int heightChecks = 0;
 
     static float density(float x, float z, float time, int cell, float storm) {
         // хмари навколо штормів, що формуються, стягуються до їхніх центрів

@@ -152,6 +152,16 @@ final class RadarImage {
                 float edge = r + (n - 0.5f) * 0.16f * (1.0f - r);   // рваний край
                 if (edge > 0.0f) v = Math.max(v, Math.min(0.74f, edge * scaleOf(c) * (0.85f + 0.3f * n) * 1.1f));
             }
+            if (c.cy && r > 0.45f) {
+                // сильний циклон: у стіні ока рідкі фіолетові пікселі, чим сильніший вітер, тим їх більше
+                float cdx = xs - c.cx;
+                float cdz = zs - c.cz;
+                float mph = c.cyMph((float) Math.sqrt(cdx * cdx + cdz * cdz), time);
+                if (mph > 95.0f) {
+                    float p = Math.min(1.0f, (mph - 95.0f) / 90.0f);
+                    if (noise(xs, zs, 16.0f, c.id + 31) < 0.10f + 0.55f * p * r) v = Math.max(v, 0.80f + 0.14f * p);
+                }
+            }
             if (c.tor && c.sup) v = Math.max(v, hookCore(c, xs, zs, time, v));
         }
         if (v < 0.14f) {
