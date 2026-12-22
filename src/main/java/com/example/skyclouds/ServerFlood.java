@@ -36,6 +36,7 @@ final class ServerFlood {
 
     static void rain(ServerPlayer sp, float inten, float heavy, boolean freezing) {
         ServerLevel level = sp.serverLevel();
+        if (!freezing) ServerDrought.rain(level, sp.getX(), sp.getZ(), inten, heavy);
         if (freezing) {
             freezingRain(sp, level, inten);
             return;

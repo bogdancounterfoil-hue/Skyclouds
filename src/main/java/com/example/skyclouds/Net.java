@@ -120,13 +120,15 @@ public final class Net {
     }
 
     /** Вітер біля гравця (блоків за тік): сервер зносить ним стріли й метальні снаряди поруч. */
-    public record GustPayload(float vx, float vz) implements CustomPacketPayload {
+    public record GustPayload(float vx, float vz, float fx, float fz) implements CustomPacketPayload {
         public static final Type<GustPayload> TYPE = new Type<>(loc("gust"));
         public static final StreamCodec<FriendlyByteBuf, GustPayload> CODEC = StreamCodec.of(
                 (b, p) -> {
                     b.writeFloat(p.vx);
                     b.writeFloat(p.vz);
-                }, b -> new GustPayload(b.readFloat(), b.readFloat()));
+                    b.writeFloat(p.fx);
+                    b.writeFloat(p.fz);
+                }, b -> new GustPayload(b.readFloat(), b.readFloat(), b.readFloat(), b.readFloat()));
 
         @Override
         public Type<? extends CustomPacketPayload> type() {

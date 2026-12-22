@@ -66,7 +66,9 @@ public final class Temperature {
         else e += (bt - 0.8f) * 0.5f;
         boolean day = Math.floorMod(dt, 24000L) < 13000L;
         e += day ? 0.2f : -0.6f;
-        if (day) e += 0.9f * Drought.at(dt, p.getX(), p.getZ());       // посуха: спека гірша за звичайне літо
+        if (day && Storms.rainIntensity((float) (p.getX() - Wind.offsetX(gt)), (float) (p.getZ() - Wind.offsetZ(gt)), (float) gt) < 0.1f) {
+            e += 0.9f * Drought.at(dt, p.getX(), p.getZ());   // посуха: спека гірша за звичайне літо, дощ її знімає
+        }
         BlockPos head = BlockPos.containing(p.getX(), p.getEyeY(), p.getZ());
         boolean sky = lv.canSeeSky(head);
         // хмари заступають сонце: шторм над головою майже гасить промені

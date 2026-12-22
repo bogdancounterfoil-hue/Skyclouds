@@ -16,10 +16,36 @@ import net.minecraft.world.level.levelgen.Heightmap;
 final class ServerDrought {
     private static final java.util.Random RND = new java.util.Random();
 
+    // вологість ґрунту після дощу по клітках 128x128 блоків: {вологість 0..1, ігровий час останнього оновлення}
+    private static final java.util.HashMap<Long, float[]> WET = new java.util.HashMap<>();
+    private static final float DRY_TICKS = 48000.0f;   // повністю вологий ґрунт висихає за дві ігрові доби
+
     private ServerDrought() {}
+
+    private static long cellKey(double x, double z) {
+        return (((long) Math.floor(x / 128.0)) << 32) ^ (((long) Math.floor(z / 128.0)) & 0xFFFFFFFFL);
+    }
+
+    private static float wetAt(double x, double z, long now) {
+        float[] w = WET.get(cellKey(x, z));
+        if (w == null) return 0.0f;
+        return Math.max(0.0f, w[0] - (now - (long) w[1]) / DRY_TICKS);
+    }
+
+    /** Звіт про дощ біля гравця (раз на ~2 с): мокрий ґрунт гасить посуху, хвилина зливи її ламає. */
+    static void rain(ServerLevel level, double x, double z, float inten, float heavy) {
+        long now = level.getGameTime();
+        long key = cellKey(x, z);
+        float cur = wetAt(x, z, now);
+        float add = 0.02f * Math.min(1.0f, inten) * (0.5f + heavy);
+        WET.put(key, new float[] {Math.min(1.0f, cur + add), now});
+        if (WET.size() > 512) WET.values().removeIf(w -> w[0] - (now - (long) w[1]) / DRY_TICKS <= 0.0f);
+    }
 
     static void column(ServerLevel level, int x, int z, long dayTime) {
         float d = Drought.at(dayTime, x, z);
+        if (d < 0.3f) return;
+        d *= 1.0f - wetAt(x, z, level.getGameTime());
         if (d < 0.3f) return;
         int h = level.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z);
         BlockPos pos = new BlockPos(x, h, z);

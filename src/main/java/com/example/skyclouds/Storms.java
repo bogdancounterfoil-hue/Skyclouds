@@ -1259,6 +1259,53 @@ public final class Storms {
         return best;
     }
 
+    // результат drag: напрямок (одиничний) і сила вітру, миль/год, у точці простору хмар
+    static float dragX;
+    static float dragZ;
+    static float dragMph;
+
+    /**
+     * Вітер, що тягне по землі: торнадо (за колом проти годинникової й трохи всередину), циклон (так само),
+     * шквал і суперкомірка (за вітром). Бере найсильніший. Це ті самі зони, що на радарі фіолетові й червоні.
+     */
+    static void drag(float xs, float zs, float time) {
+        dragX = 0.0f;
+        dragZ = 0.0f;
+        dragMph = 0.0f;
+        for (int i = 0; i < ACTIVE.size(); i++) {
+            Cell c = ACTIVE.get(i);
+            float mph = 0.0f;
+            float ux = 0.0f;
+            float uz = 0.0f;
+            if (c.cy || (c.sup && c.tor)) {
+                float ox = c.cy ? c.cx : c.torX(time);
+                float oz = c.cy ? c.cz : c.torZ(time);
+                float dx = xs - ox;
+                float dz = zs - oz;
+                float d = Mth.sqrt(dx * dx + dz * dz);
+                if (d < 1.0f) continue;
+                mph = c.cy ? c.cyMph(d, time) : c.mphAt(d, time);
+                float tx = dz / d;
+                float tz = -dx / d;
+                ux = tx * 0.9f - dx / d * 0.35f;
+                uz = tz * 0.9f - dz / d * 0.35f;
+            } else if (c.sq && c.stage >= 2) {
+                mph = c.sqWindAt(xs, zs, time) * 85.0f;
+                ux = (float) Wind.velX();
+                uz = (float) Wind.velZ();
+            } else {
+                continue;
+            }
+            if (mph > dragMph) {
+                float len = Mth.sqrt(ux * ux + uz * uz);
+                if (len < 1.0e-5f) continue;
+                dragMph = mph;
+                dragX = ux / len;
+                dragZ = uz / len;
+            }
+        }
+    }
+
     /** Наскільки сильна злива шквалу в точці 0..1 (для густоти й швидкості крапель). */
     static float squallRain(float xs, float zs, float time) {
         float best = 0.0f;

@@ -21,8 +21,8 @@ final class ServerGust {
 
     private ServerGust() {}
 
-    static void set(UUID id, double vx, double vz, long tick) {
-        G.put(id, new double[] {vx, vz, tick});
+    static void set(UUID id, double vx, double vz, double fx, double fz, long tick) {
+        G.put(id, new double[] {vx, vz, tick, fx, fz});
     }
 
     static void tick(ServerLevel level) {
@@ -38,9 +38,20 @@ final class ServerGust {
                 continue;
             }
             double s = Math.sqrt(g[0] * g[0] + g[1] * g[1]);
-            if (s < 0.04) continue;
             Player p = level.getPlayerByUUID(en.getKey());
             if (p == null || p.level() != level) continue;
+            // моби: той самий поштовх по землі, що й гравця (у зонах найсильнішого вітру), але не під дахом і не у воді
+            if (now - (long) g[2] <= 25L && g[3] * g[3] + g[4] * g[4] > 1.0e-8) {
+                AABB mb = p.getBoundingBox().inflate(48.0, 16.0, 48.0);
+                for (net.minecraft.world.entity.Mob mob : level.getEntitiesOfClass(net.minecraft.world.entity.Mob.class, mb)) {
+                    if (mob.isInWater() || mob.isPassenger() || mob.isNoGravity()) continue;
+                    if (!level.canSeeSky(mob.blockPosition())) continue;
+                    Vec3 m = mob.getDeltaMovement();
+                    mob.setDeltaMovement(m.x + g[3] * 2.0, m.y, m.z + g[4] * 2.0);
+                    mob.hurtMarked = true;
+                }
+            }
+            if (s < 0.04) continue;
             // прискорення за тік: слабке в звичайний вітер, відчутне в шторм (двічі, бо раз на 2 тіки)
             double a = Math.min(0.035, s * 0.05) * 2.0;
             double ax = g[0] / s * a;
