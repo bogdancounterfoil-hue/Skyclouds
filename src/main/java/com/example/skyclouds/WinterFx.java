@@ -32,9 +32,12 @@ public final class WinterFx {
         if (Storms.rainIntensity((float) (p.getX() - Wind.offsetX((long) t)), (float) (p.getZ() - Wind.offsetZ((long) t)), t) > 0.05f) return;
         float mist = Seasons.mist();
         if (mist < 0.1f) return;
+        // лише під чистим небом: під хмарами й опадами це були б "сніжинки з повітря", а не з хмар
+        if (Storms.intensity((float) (p.getX() - Wind.offsetX((long) t)), (float) (p.getZ() - Wind.offsetZ((long) t)), t) > 0.04f) return;
         BlockPos pos = p.blockPosition();
         if (!lv.canSeeSky(pos)) return;
-        int n = (int) (1 + 4 * mist * winter);
+        int n = (int) (mist * winter * 3.0f);
+        if (n <= 0 && Math.random() < mist * winter) n = 1;
         for (int i = 0; i < n; i++) {
             double x = p.getX() + (Math.random() - 0.5) * 20.0;
             double y = p.getY() + Math.random() * 5.0 - 1.0;

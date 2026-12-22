@@ -38,8 +38,11 @@ final class ServerSnow {
         long dayTime = level.getDayTime();
         float winter = GameCalendar.winterness(dayTime);
         // максимальна глибина заметів у шарах: узимку під час бурі до ~7 блоків, влітку 1-2 шари
-        int cap = winter > 0.3f ? (int) (6.0f + 50.0f * winter * (0.3f + 0.7f * Math.max(inten, heavy))) : 2;
-        int tries = 6 + (int) (inten * 20.0f + heavy * 20.0f);
+        float storm = Math.max(inten, heavy);
+        // межа глибини в шарах: у сильну бурю до ~10 блоків, у кожної колонки своя (горби й замети)
+        int baseCap = winter > 0.3f ? (int) (6.0f + 70.0f * winter * (0.2f + 0.8f * storm)) : 2;
+        // скільки спроб покласти шар за звіт (раз на 2 с): сильна буря засипає будинок за кілька хвилин
+        int tries = 20 + (int) (inten * 160.0f + heavy * 900.0f * Math.min(1.0f, winter * 1.3f));
         for (int k = 0; k < tries; k++) {
             int bx = (int) Math.floor(x + (RND.nextDouble() - 0.5) * 90.0);
             int bz = (int) Math.floor(z + (RND.nextDouble() - 0.5) * 90.0);
@@ -52,6 +55,7 @@ final class ServerSnow {
             BlockState bs = level.getBlockState(below);
             if (!level.getBlockState(pos).isAir()) continue;
             if (level.getBlockState(below).getFluidState().isSource()) continue;
+            int cap = Math.max(1, Math.round(baseCap * (0.35f + 1.3f * patch(bx, bz))));
             if (depth(level, below) >= cap) continue;
             if (bs.is(Blocks.SNOW)) {
                 int l = bs.getValue(SnowLayerBlock.LAYERS);
@@ -64,9 +68,33 @@ final class ServerSnow {
         }
     }
 
-    /** Скільки шарів снігу має лежати всюди за календарем (0 = ні, 1..3). Сніг більших заметів приносять бурі (fall). */
-    static int baseLayers(float winter) {
-        return winter > 0.92f ? 3 : (winter > 0.75f ? 2 : (winter > 0.45f ? 1 : 0));
+    private static float hash2(int x, int z, int salt) {
+        int h = x * 374761393 + z * 668265263 + salt * 1274126177;
+        h = (h ^ (h >>> 13)) * 1274126177;
+        h ^= h >>> 16;
+        return (h & 0xFFFFFF) / (float) 0xFFFFFF;
+    }
+
+    /** Гладкий шум 0..1 по землі (вузли через ~5 блоків): снігові горби й западини, а не рівна плита. */
+    static float patch(int x, int z) {
+        float fx = x / 5.0f;
+        float fz = z / 5.0f;
+        int ix = (int) Math.floor(fx);
+        int iz = (int) Math.floor(fz);
+        float tx = fx - ix;
+        float tz = fz - iz;
+        tx = tx * tx * (3.0f - 2.0f * tx);
+        tz = tz * tz * (3.0f - 2.0f * tz);
+        float a = hash2(ix, iz, 1) + (hash2(ix + 1, iz, 1) - hash2(ix, iz, 1)) * tx;
+        float b = hash2(ix, iz + 1, 1) + (hash2(ix + 1, iz + 1, 1) - hash2(ix, iz + 1, 1)) * tx;
+        return a + (b - a) * tz;
+    }
+
+    /** Скільки шарів (1/8 блока) лежить у цій колонці за календарем: десь 1, десь 2, 3 або 5. */
+    static int baseLayers(float winter, int x, int z) {
+        float b = winter > 0.92f ? 3.0f : (winter > 0.75f ? 2.0f : (winter > 0.45f ? 1.0f : 0.0f));
+        if (b <= 0.0f) return 0;
+        return Math.max(0, Math.round(b * (0.3f + 1.7f * patch(x, z))));
     }
 
     /**
@@ -75,7 +103,7 @@ final class ServerSnow {
      * settle = true: довести колонку до сезонного стану одразу (чанк щойно завантажився), інакше зробити один крок.
      */
     static void column(ServerLevel level, int x, int z, float winter, boolean settle) {
-        int target = baseLayers(winter);
+        int target = baseLayers(winter, x, z);
         float melt = Math.max(0.0f, 1.0f - winter * 1.5f);
         int h = level.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z);
         BlockPos pos = new BlockPos(x, h, z);

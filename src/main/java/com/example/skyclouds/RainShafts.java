@@ -52,7 +52,7 @@ final class RainShafts {
     /** Поблизу камери завіса зникає, щоб не закривати огляд. */
     private static float near(float rx, float rz) {
         float d = Mth.sqrt(rx * rx + rz * rz);
-        return Storms.smooth01((d - 90.0f) / 200.0f);
+        return Storms.smooth01((d - 10.0f) / 60.0f);
     }
 
     static void render(Vec3 cam, float partial, float time, int cloudBase, int groundY,
@@ -65,8 +65,7 @@ final class RainShafts {
 
         // усередині зони дощу завіси не видно зовсім: там лише дощ і туман
         float inside = Math.max(Storms.fogFactor((float) (cam.x - ox), (float) (cam.z - oz), time), StormFog.inside());
-        float outside = 1.0f - Storms.smooth01(inside / 0.45f);
-        if (outside <= 0.01f) return;
+        float outside = 1.0f - 0.65f * Storms.smooth01(inside / 0.45f);   // у дощі завіси лишаються видимими на відстані
         for (int i = 0; i < Storms.activeSize(); i++) {
             Storms.Cell c = Storms.active(i);
             float amp = c.amp(time);
@@ -153,59 +152,73 @@ final class RainShafts {
     }
 
     /**
-     * Циклон: стовпи дощу стоять уздовж двох спіральних смуг і навколо стіни ока (разом обертаються проти годинникової
-     * стрілки). Кожен стовп має помірну ширину (до ~120 блоків) і є лише там, де справді йде дощ з хмари циклону,
-     * тож розрослих стовпів і одиноких злив поза циклоном немає.
+     * Циклон: суцільні завіси дощу, а не окремі стовпи: два кільця стіни ока (внутрішнє й зовнішнє, як оболонки
+     * суперкомірки) і дві спіральні смуги. Кожна смуга це стрічка з двома краями, а прозорість у кожній точці береться
+     * з реального дощу циклона, тому розривів-"виделки" немає там, де дощ суцільний, і завіса тоншає разом із дощем.
      */
     private static int cyclone(BufferBuilder bb, Storms.Cell c, float strength, Vec3 cam, double ox, double oz,
                                float time, int cloudBase, int groundY, float far) {
         float gate = Storms.smooth01((c.grow(time) - 0.30f) / 0.3f);
         if (gate <= 0.01f) return 0;
         float re = c.cyEye(time);
+        float R = c.curRadius(time);
         float cxr = (float) (c.cx + ox - cam.x);
         float czr = (float) (c.cz + oz - cam.z);
-        float k = Projection.cellScale(far, (float) Math.sqrt(cxr * cxr + czr * czr), c);
         float yTop = cloudBase - c.drop() - 10.0f;
         float rot = c.cyRot(time);
         int quads = 0;
-        final int PTS = 12;
-        // 0 = стіна ока (12 стовпів), 1..2 = спіральні смуги по 9 стовпів
-        for (int arm = 0; arm < 3; arm++) {
-            int count = arm == 0 ? 12 : 9;
-            for (int j = 0; j < count; j++) {
-                float rr;
-                float a;
-                if (arm == 0) {
-                    rr = 1.7f * re;
-                    a = j * (Mth.TWO_PI / count) + rot * 2.0f + h(c.id, j, 3) * 0.4f;
-                } else {
-                    rr = re * (2.4f + 1.25f * j);
-                    a = rot - 1.3f * (float) Math.log(rr / re) + (arm - 1) * Mth.PI;
-                    a += (h(c.id + arm, j, 4) - 0.5f) * 0.25f;
+        // 0,1: кільця стіни ока; 2,3: спіральні смуги
+        for (int part = 0; part < 4; part++) {
+            int m = 0;
+            boolean closed;
+            if (part < 2) {
+                final int N = 40;
+                float rr = (part == 0 ? 1.35f : 2.05f) * re;
+                for (int i = 0; i < N && m < MAXP; i++) {
+                    float a = i * (Mth.TWO_PI / N);
+                    m = cyPoint(c, cam, ox, oz, cxr, czr, rr * (0.96f + 0.08f * h(c.id + part, i, 3)), a, strength * gate,
+                            1.0f, time, groundY, yTop, far, m);
                 }
-                float bx = cxr + (float) Math.cos(a) * rr;
-                float bz = czr + (float) Math.sin(a) * rr;
-                float rain = c.cyRain((float) (bx + cam.x - ox), (float) (bz + cam.z - oz), time);
-                if (rain < 0.12f) continue;
-                float rad = Mth.clamp(0.25f * re + 0.012f * rr, 40.0f, 120.0f) * (0.85f + 0.3f * h(c.id + arm * 9, j, 5));
-                float dsc = descent(gate, h(c.id + arm, j, 21));
-                for (int i = 0; i < PTS; i++) {
-                    float b = i * (Mth.TWO_PI / PTS);
-                    float n = 0.85f + 0.30f * h(c.id + arm * 17 + j, i, 8);
-                    float px = bx + (float) Math.cos(b) * rad * n;
-                    float pz = bz + (float) Math.sin(b) * rad * n;
-                    float d = Mth.sqrt(px * px + pz * pz);
-                    PX[i] = px;
-                    PZ[i] = pz;
-                    PK[i] = k;
-                    PA[i] = 0.85f * strength * rain * near(px, pz) * (0.8f + 0.2f * h(c.id, i + j * 16, 5)) * (0.30f + 0.70f * dsc);
-                    PB[i] = yTop + (groundFor((float) cam.y, groundY, d) - yTop) * dsc;
-                    PP[i] = h(c.id + arm * 5 + j, i, 9) * 1.5f;
+                closed = true;
+            } else {
+                // смуга: центральна лінія спіралі й зсув убік на ±w, іде вперед одним краєм і назад іншим
+                final int N = 22;
+                float r0 = 2.3f * re;
+                float r1 = Math.min(0.85f * R, 12.0f * re);
+                float armOff = (part - 2) * Mth.PI;
+                float wid = Mth.clamp(0.35f * re, 45.0f, 110.0f);
+                for (int side = 0; side < 2 && m < MAXP; side++) {
+                    for (int k = 0; k < N && m < MAXP; k++) {
+                        int idx = side == 0 ? k : N - 1 - k;
+                        float rr = r0 + (r1 - r0) * idx / (N - 1.0f);
+                        float a = rot - 1.3f * (float) Math.log(rr / re) + armOff;
+                        // ширина стрічки в радіальному напрямку
+                        float rrs = rr + (side == 0 ? -wid : wid);
+                        float fade = Storms.smooth01(idx / 3.0f) * Storms.smooth01((N - 1 - idx) / 3.0f);
+                        m = cyPoint(c, cam, ox, oz, cxr, czr, rrs, a, strength * gate * fade, 1.0f, time, groundY, yTop, far, m);
+                    }
                 }
-                quads += emit(bb, PTS, true, yTop, cam, time, c.flash);
+                closed = true;
             }
+            if (m >= 3) quads += emit(bb, m, closed, yTop, cam, time, c.flash);
         }
         return quads;
+    }
+
+    /** Точка циклонної завіси: положення, прозорість із реального дощу, нижня межа. */
+    private static int cyPoint(Storms.Cell c, Vec3 cam, double ox, double oz, float cxr, float czr, float rr, float a,
+                               float strength, float widthScale, float time, int groundY, float yTop, float far, int m) {
+        float rx = cxr + (float) Math.cos(a) * rr;
+        float rz = czr + (float) Math.sin(a) * rr;
+        float rain = c.cyRain((float) (rx + cam.x - ox), (float) (rz + cam.z - oz), time);
+        float d = Mth.sqrt(rx * rx + rz * rz);
+        PX[m] = rx;
+        PZ[m] = rz;
+        PK[m] = Projection.remapScale(far, d);
+        PA[m] = 0.9f * strength * Mth.clamp(rain * 1.2f, 0.0f, 1.0f) * near(rx, rz) * (0.85f + 0.15f * h(c.id, m, 5));
+        PB[m] = groundFor((float) cam.y, groundY, d);
+        PP[m] = h(c.id + 7, m, 9) * 1.5f;
+        return m + 1;
     }
 
     /**
@@ -256,7 +269,7 @@ final class RainShafts {
                 PZ[m] = rz;
                 PK[m] = Projection.remapScale(far, d);
                 PA[m] = 0.97f * strength * mu * (0.88f + 0.12f * h(c.id, m, 41))
-                        * Storms.smooth01((d - 50.0f) / 160.0f);
+                        * Storms.smooth01((d - 8.0f) / 60.0f);
                 float dsc = descent(c.amp(time), h(c.id, m / 3, 77));
                 PB[m] = yTop + (groundFor((float) cam.y, groundY, d) - yTop) * dsc;
                 PA[m] *= 0.30f + 0.70f * dsc;

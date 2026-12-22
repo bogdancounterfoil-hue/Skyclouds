@@ -512,7 +512,7 @@ public final class Storms {
 
         /** Вітер циклону, миль/год, на відстані d від центру: тиша в оці, максимум біля стіни, далі слабне. */
         float cyMph(float d, float time) {
-            float g = smooth01((grow(time) - 0.40f) / 0.45f) * life(time);
+            float g = smooth01((grow(time) - 0.25f) / 0.35f) * life(time);
             if (g <= 0.0f) return 0.0f;
             float re = cyEye(time);
             float peak = cyPeak * g;
@@ -523,7 +523,7 @@ public final class Storms {
             } else if (d < rmax) {
                 v = 0.10f + 0.90f * smooth01((d - 0.5f * re) / (rmax - 0.5f * re));
             } else {
-                v = (float) Math.pow(rmax / d, 0.6f);
+                v = (float) Math.pow(rmax / d, 0.30f);   // дме далеко за межі стіни: на смугах дощу 65 і більше миль/год при піку 100
             }
             float R = curRadius(time);
             v *= 1.0f - smooth01((d - 1.0f * R) / (0.3f * R));

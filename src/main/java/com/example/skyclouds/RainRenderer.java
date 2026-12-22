@@ -69,14 +69,14 @@ final class RainRenderer {
         playSound(level, cam, windX, windZ, time, base, gameTime, heavy);
         if (!cacheAny || ccount == 0 || StormFog.inside() > 0.5f) return;
         final boolean snow = Seasons.snowing(gameTime);
-        float len = snow ? 0.5f + 0.4f * heavy : LEN + 2.6f * heavy;
-        final float fallSpeed = snow ? 0.25f : SPEED;
+        float len = snow ? 0.14f + 0.10f * heavy : LEN + 1.4f * heavy;
+        final float fallSpeed = snow ? 0.20f : SPEED;
 
         // вітер нахиляє краплі: тангенс кута від вертикалі росте з силою вітру (разом з вітром торнадо)
         double wxs = Wind.localX() * (1.0 + 0.8 * heavy);
         double wzs = Wind.localZ() * (1.0 + 0.8 * heavy);
         double wsp = Math.sqrt(wxs * wxs + wzs * wzs);
-        float tilt = (float) Math.min(2.2, wsp * 9.0 + 0.35 * heavy * Math.min(1.0, wsp * 20.0)); // 2.2 ~ 65 градусів
+        float tilt = (float) Math.min(1.3, wsp * 9.0 + 0.35 * heavy * Math.min(1.0, wsp * 20.0)); // 1.3 ~ 52 градуси: довгі пласкі смуги ніби розмазані
         float dirX = wsp > 1.0e-6 ? (float) (wxs / wsp) : 0.0f;
         float dirZ = wsp > 1.0e-6 ? (float) (wzs / wsp) : 0.0f;
         float slantX = -dirX * tilt * len;
@@ -88,9 +88,14 @@ final class RainRenderer {
         float camY = (float) cam.y;
         float r2max = (float) (RADIUS * RADIUS);
         int quads = 0;
-        for (int i = 0; i < ccount; i++) {
+        final int reps = snow ? 2 : 1;
+        for (int ii = 0; ii < ccount * reps; ii++) {
+            int i = ii / reps;
+            int rep = ii % reps;
             float yBottom = CGR[i];
-            float phase = CPH[i];
+            float phase = rep == 0 ? CPH[i] : (CPH[i] + 0.5f) % 1.0f;
+            // сніг падає з самої хмари (до ~110 блоків), дощ із нижчої зони
+            float FALL_H = snow ? Math.min(110.0f, Math.max(RainRenderer.FALL_H, cloudBase - yBottom - 3.0f)) : RainRenderer.FALL_H;
             float f = (phase * FALL_H + time * fallSpeed) % FALL_H;
             float y0 = yBottom + FALL_H - f - len;
             if (y0 < yBottom) y0 = yBottom;
@@ -99,14 +104,16 @@ final class RainRenderer {
             float dz = CPZ[i] - dirZ * tilt * hAbove - camZ;
             if (snow) {
                 // пластівці колихаються: кружляють у повітрі, а не падають прямо
-                dx += (float) Math.sin(time * 0.045f + phase * 40.0f) * 0.7f;
-                dz += (float) Math.cos(time * 0.037f + phase * 53.0f) * 0.7f;
+                dx += (float) Math.sin(time * 0.045f + phase * 40.0f) * 0.9f;
+                dz += (float) Math.cos(time * 0.037f + phase * 53.0f) * 0.9f;
             }
             float dist2 = dx * dx + dz * dz;
             if (dist2 > r2max || dist2 < 1.0f) continue;
             float inten = CIN[i];
             float dist = Mth.sqrt(dist2);
-            float hw = (0.02f + 0.0028f * dist) * (1.0f + 0.6f * heavy) * (snow ? 2.8f : 1.0f);
+            // краплі тонкі, пластівці дрібні й круглі; здалеку трохи ширші, щоб не пропадали
+            float hw = snow ? (0.035f + 0.0011f * dist) * (1.0f + 0.3f * heavy)
+                    : (0.011f + 0.0016f * dist) * (1.0f + 0.3f * heavy);
             float inv = hw / dist;
             float perpX = -dz * inv;
             float perpZ = dx * inv;
@@ -138,10 +145,10 @@ final class RainRenderer {
                     }
                 }
             }
-            int alpha = (int) ((170.0f + 70.0f * heavy) * (0.5f + 0.5f * inten));
+            int alpha = (int) ((snow ? 215.0f : 150.0f + 70.0f * heavy) * (0.5f + 0.5f * inten));
             int rgb = snow ? (245 << 16) | (248 << 8) | 255 : (200 << 16) | (215 << 8) | 235;
             int cBottom = (alpha << 24) | rgb;
-            int cTop = ((alpha / (snow ? 1 : 3)) << 24) | rgb;
+            int cTop = ((alpha / (snow ? 1 : 2)) << 24) | rgb;
 
             float ry0 = y0 - camY;
             float ry1 = ry0 + len;
@@ -271,9 +278,15 @@ final class RainRenderer {
         if (strong > 0.05f && gameTime - lastHard >= 52L) {
             lastHard = gameTime;
             boolean open = level.canSeeSky(pos);
+            // у циклоні удари глухі: нижчий тон і трохи тихіше, без дзвону
+            float dull = 0.0f;
+            for (int q = 0; q < Storms.activeSize(); q++) {
+                Storms.Cell cc = Storms.active(q);
+                if (cc.cy) dull = Math.max(dull, cc.cyRain((float) (cam.x - windX), (float) (cam.z - windZ), time));
+            }
             level.playLocalSound(pos, ModBlocks.RAIN_HARD_SOUND.get(), SoundSource.WEATHER,
-                    (open ? 0.35f + 1.1f * strong : 0.12f + 0.45f * strong) * Math.min(1.0f, 0.4f + inten),
-                    (open ? 1.0f : 0.8f) * (0.96f + 0.08f * (float) Math.random()), false);
+                    (open ? 0.35f + 1.1f * strong : 0.12f + 0.45f * strong) * Math.min(1.0f, 0.4f + inten) * (1.0f - 0.3f * dull),
+                    (open ? 1.0f : 0.8f) * (1.0f - 0.45f * dull) * (0.96f + 0.08f * (float) Math.random()), false);
         }
         if (level.canSeeSky(pos)) {
             level.playLocalSound(pos, SoundEvents.WEATHER_RAIN_ABOVE, SoundSource.WEATHER,
