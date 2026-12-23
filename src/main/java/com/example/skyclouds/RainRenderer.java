@@ -24,6 +24,8 @@ final class RainRenderer {
     private static final int RADIUS = 26;      // радіус дощу навколо гравця, блоків
     private static final int COL = 2;          // крок колонок крапель у звичайний дощ
     private static final float FALL_H = 40.0f; // висота зони падіння над землею
+    private static double fallAcc;
+    private static float lastFallTime;
     private static final float SPEED = 1.1f;   // швидкість падіння, блоків за тік
     private static final float LEN = 1.7f;     // довжина смужки
     private static final float SPLASH_LEN = 7.0f;  // довжина бризок у "висоті падіння" (~6 тіків)
@@ -69,13 +71,17 @@ final class RainRenderer {
         playSound(level, cam, windX, windZ, time, base, gameTime, heavy);
         if (!cacheAny || ccount == 0 || StormFog.inside() > 0.5f) return;
         final boolean snow = Seasons.snowing(gameTime);
-        float len = snow ? 0.14f + 0.10f * heavy : LEN + 1.4f * heavy;
-        final float fallSpeed = snow ? 0.20f : SPEED;
-
+        float len = snow ? 0.14f + 0.10f * heavy : (LEN + 1.4f * heavy) * (1.0f + 0.5f * Storms.smooth01(heavy + (float) Math.sqrt(Wind.localX() * Wind.localX() + Wind.localZ() * Wind.localZ()) * 6.0f));
         // вітер нахиляє краплі: тангенс кута від вертикалі росте з силою вітру (разом з вітром торнадо)
         double wxs = Wind.localX() * (1.0 + 0.8 * heavy);
         double wzs = Wind.localZ() * (1.0 + 0.8 * heavy);
         double wsp = Math.sqrt(wxs * wxs + wzs * wzs);
+        // у сильний вітер і зливу краплі летять набагато швидше (до ~3 разів); фаза накопичується, тож стрибків немає
+        final float fallSpeed = snow ? 0.20f : SPEED * (1.0f + 1.3f * Storms.smooth01((float) wsp * 7.0f) + 0.7f * heavy);
+        float dtF = time - lastFallTime;
+        lastFallTime = time;
+        if (dtF < 0.0f || dtF > 10.0f) dtF = 0.0f;
+        fallAcc += dtF * fallSpeed;
         float tilt = (float) Math.min(1.3, wsp * 9.0 + 0.35 * heavy * Math.min(1.0, wsp * 20.0)); // 1.3 ~ 52 градуси: довгі пласкі смуги ніби розмазані
         float dirX = wsp > 1.0e-6 ? (float) (wxs / wsp) : 0.0f;
         float dirZ = wsp > 1.0e-6 ? (float) (wzs / wsp) : 0.0f;
@@ -96,7 +102,7 @@ final class RainRenderer {
             float phase = rep == 0 ? CPH[i] : (CPH[i] + 0.5f) % 1.0f;
             // сніг падає з самої хмари (до ~110 блоків), дощ із нижчої зони
             float FALL_H = snow ? Math.min(110.0f, Math.max(RainRenderer.FALL_H, cloudBase - yBottom - 3.0f)) : RainRenderer.FALL_H;
-            float f = (phase * FALL_H + time * fallSpeed) % FALL_H;
+            float f = (float) ((phase * FALL_H + fallAcc) % FALL_H);
             float y0 = yBottom + FALL_H - f - len;
             if (y0 < yBottom) y0 = yBottom;
             float hAbove = y0 - yBottom;
@@ -146,7 +152,7 @@ final class RainRenderer {
                 }
             }
             int alpha = (int) ((snow ? 215.0f : 150.0f + 70.0f * heavy) * (0.5f + 0.5f * inten));
-            int rgb = snow ? (245 << 16) | (248 << 8) | 255 : (200 << 16) | (215 << 8) | 235;
+            int rgb = snow ? (245 << 16) | (248 << 8) | 255 : (150 << 16) | (158 << 8) | 172;
             int cBottom = (alpha << 24) | rgb;
             int cTop = ((alpha / (snow ? 1 : 2)) << 24) | rgb;
 
@@ -290,10 +296,10 @@ final class RainRenderer {
         }
         if (level.canSeeSky(pos)) {
             level.playLocalSound(pos, SoundEvents.WEATHER_RAIN_ABOVE, SoundSource.WEATHER,
-                    0.1f + 0.25f * inten + 0.55f * heavy, 1.0f, false);
+                    0.1f + 0.25f * inten + 0.55f * heavy, 1.14f + 0.10f * (float) Math.random(), false);
         } else {
             level.playLocalSound(pos, SoundEvents.WEATHER_RAIN, SoundSource.WEATHER,
-                    0.05f + 0.15f * inten + 0.35f * heavy, 1.0f, false);
+                    0.05f + 0.15f * inten + 0.35f * heavy, 1.10f + 0.08f * (float) Math.random(), false);
         }
     }
 

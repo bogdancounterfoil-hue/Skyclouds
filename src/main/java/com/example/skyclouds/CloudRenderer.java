@@ -439,7 +439,9 @@ public final class CloudRenderer {
 
                         float m = noise3(x * 0.007f, z * 0.007f, time * 0.00015f, 13);
                         float mood = Mth.clamp((m - 0.5f) * 1.8f + 0.5f, 0.0f, 1.0f);
-                        float thick = Mth.clamp(hf / MAX_H, 0.0f, 1.0f);
+                        // низ освітлюється за плавною товщиною (без пагорбів і пухнастості верху): знизу хмара така ж гладка,
+                        // як здалеку, а не розсипається на світлі плями
+                        float thick = Mth.clamp((1.0f + 0.6f * s) * Storms.smooth01(t) * 0.95f, 0.0f, 1.0f);
                         dk = (1.0f - 0.14f * mood) * (1.0f - 0.34f * s) * (0.86f + 0.26f * puff) * crease;
                         bs = (0.93f - 0.38f * thick) * (1.0f - 0.34f * mood) * (1.0f - 0.46f * s);
                     }
