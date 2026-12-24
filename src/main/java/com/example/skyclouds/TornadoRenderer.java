@@ -334,6 +334,42 @@ final class TornadoRenderer {
                 fadeRows(qc, qy, sr + 1, cols, clipY);
                 quads += grid(bb, sr + 1, cols, qx, qy, qz, qc);
             }
+
+            // багатовихрове торнадо (EF2.5 і вище): навколо головної воронки обертаються 3-4 тонкі вихорі-супутники
+            if (formed > 0.5f && c.torEF >= 2.5f) {
+                int nv = c.torEF >= 4.0f ? 4 : 3;
+                int vr = 9;
+                for (int v = 0; v < nv; v++) {
+                    float phi0 = v * Mth.TWO_PI / nv;
+                    float[] sx = new float[(vr + 1) * cols];
+                    float[] sy = new float[(vr + 1) * cols];
+                    float[] sz = new float[(vr + 1) * cols];
+                    int[] sc = new int[(vr + 1) * cols];
+                    for (int i = 0; i <= vr; i++) {
+                        float t = 0.04f + 0.60f * i / vr;
+                        int src = Math.min(RINGS, Math.round(t * RINGS));
+                        float orb = phi0 + spin * 1.9f + t * 2.0f;
+                        float rr = Math.max(1.2f, lrad[src] * 0.22f);
+                        float off = lrad[src] * 0.78f;
+                        float cxv = lcx[src] + (float) Math.cos(orb) * off;
+                        float czv = lcz[src] + (float) Math.sin(orb) * off;
+                        float y = yTip + t * len;
+                        for (int j = 0; j < cols; j++) {
+                            int jj = j % SEG;
+                            float base = jj * (Mth.TWO_PI / SEG);
+                            float wob = 1.0f + 0.12f * (float) Math.sin(base * 3.0f + t * 9.0f);
+                            int idx = i * cols + j;
+                            sx[idx] = cxv + (float) Math.cos(base) * rr * wob;
+                            sz[idx] = czv + (float) Math.sin(base) * rr * wob;
+                            sy[idx] = y;
+                            float a = 0.62f * formed * Mth.clamp(t * 8.0f, 0.0f, 1.0f) * (1.0f - 0.6f * i / vr);
+                            sc[idx] = argb(0.34f * flash, a, 0.0f);
+                        }
+                    }
+                    fadeRows(sc, sy, vr + 1, cols, clipY);
+                    quads += grid(bb, vr + 1, cols, sx, sy, sz, sc);
+                }
+            }
         }
 
         // ------------------------------------------------ хмара уламків і пилу на землі

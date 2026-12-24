@@ -131,6 +131,14 @@ public final class CloudRenderer {
         Wind.setTornado(Storms.torWindX, Storms.torWindZ);
         Wind.setSlow(1.0);   // хмари не залежать від того, де стоїть гравець
         float rainFog = cam.y < height ? Storms.fogFactor(camXs, camZs, time) : 0.0f;
+        // хуртовина: сильний снігопад із вітром забирає видимість майже повністю й поза дощовим стовпом
+        if (cam.y < height && Seasons.snowing(Seasons.gameTime)) {
+            double bwx = Wind.localX() * (1.0 + 0.8 * Storms.fogFactor(camXs, camZs, time));
+            double bwz = Wind.localZ() * (1.0 + 0.8 * Storms.fogFactor(camXs, camZs, time));
+            float bsp = (float) Math.sqrt(bwx * bwx + bwz * bwz);
+            float snowI = Storms.rainIntensity(camXs, camZs, time);
+            rainFog = Math.max(rainFog, Storms.smooth01((snowI - 0.25f) / 0.5f) * Storms.smooth01((bsp - 0.10f) / 0.20f));
+        }
         StormFog.update(Math.min(1.0f, Math.max(rainFog * 2.2f, Storms.torFog)), Storms.torBrown,
                 cam.y < height ? Storms.torInside : 0.0f);
 

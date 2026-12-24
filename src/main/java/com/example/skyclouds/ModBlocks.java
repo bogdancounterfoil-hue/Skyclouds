@@ -31,6 +31,12 @@ public final class ModBlocks {
     public static final Supplier<SoundEvent> HAIL_SOUND = SOUNDS.register("hail_hit",
             () -> SoundEvent.createVariableRangeEvent(
                     ResourceLocation.fromNamespaceAndPath(SkyCloudsMod.MOD_ID, "hail_hit")));
+    public static final Supplier<SoundEvent> WIND_HOWL_SOUND = SOUNDS.register("wind_howl",
+            () -> SoundEvent.createVariableRangeEvent(
+                    ResourceLocation.fromNamespaceAndPath(SkyCloudsMod.MOD_ID, "wind_howl")));
+    public static final Supplier<SoundEvent> CREAK_SOUND = SOUNDS.register("creak",
+            () -> SoundEvent.createVariableRangeEvent(
+                    ResourceLocation.fromNamespaceAndPath(SkyCloudsMod.MOD_ID, "creak")));
     public static final Supplier<SoundEvent> RAIN_HARD_SOUND = SOUNDS.register("rain_hard",
             () -> SoundEvent.createVariableRangeEvent(
                     ResourceLocation.fromNamespaceAndPath(SkyCloudsMod.MOD_ID, "rain_hard")));

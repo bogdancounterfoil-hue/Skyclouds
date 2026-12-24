@@ -166,7 +166,7 @@ public final class ServerSide {
         double vz = Math.max(-3.0, Math.min(3.0, p.vz()));
         double fx = Math.max(-0.05, Math.min(0.05, p.fx()));
         double fz = Math.max(-0.05, Math.min(0.05, p.fz()));
-        ServerGust.set(sp.getUUID(), vx, vz, fx, fz, sp.level().getGameTime());
+        ServerGust.set(sp.getUUID(), vx, vz, fx, fz, Math.max(0.0f, Math.min(1.5f, p.hail())), sp.level().getGameTime());
     }
 
     static void onHang(Net.HangPayload p, Player player) {
