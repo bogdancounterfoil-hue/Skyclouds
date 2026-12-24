@@ -65,6 +65,13 @@ public final class VortexCommand {
                         .then(Commands.literal("event")
                                 .executes(ctx -> forceEvent(0))
                                 .then(Commands.literal("mega").executes(ctx -> forceEvent(1))))
+                        .then(Commands.literal("tsunami")
+                                .executes(ctx -> tsunami(5.0, 40))
+                                .then(Commands.argument("height", DoubleArgumentType.doubleArg(0.5, 12.0))
+                                        .executes(ctx -> tsunami(DoubleArgumentType.getDouble(ctx, "height"), 40))
+                                        .then(Commands.argument("width", com.mojang.brigadier.arguments.IntegerArgumentType.integer(8, 80))
+                                                .executes(ctx -> tsunami(DoubleArgumentType.getDouble(ctx, "height"),
+                                                        com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "width"))))))
                         .then(Commands.literal("kill").executes(ctx -> kill()))
                         .then(Commands.literal("aim")
                                 .then(Commands.argument("x", DoubleArgumentType.doubleArg(-3.0e7, 3.0e7))
@@ -99,6 +106,15 @@ public final class VortexCommand {
         if (player != null) {
             player.displayClientMessage(Component.literal(text), false);
         }
+    }
+
+    private static int tsunami(double height, int width) {
+        if (!ClientNet.request(10, (int) Math.round(height * 10.0), 0.0, 0.0, width, 0.0, 0.0)) {
+            say("Tsunamis only work with the mod on the server (always true in singleplayer).");
+            return 0;
+        }
+        say("Tsunami requested: height " + height + " blocks, width " + (2 * width + 1) + ". It runs from the nearest water along the wind.");
+        return 1;
     }
 
     private static int forceEvent(int mode) {

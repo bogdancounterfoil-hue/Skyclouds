@@ -98,6 +98,10 @@ public final class ServerSide {
             WeatherEvents.force(sp, r.param());
             return;
         }
+        if (r.kind() == 10) {
+            ServerWave.command(sp, r.param() / 10.0, (int) r.a());
+            return;
+        }
         long tick = sp.level().getGameTime();
         if (Math.abs(r.x() - sp.getX()) > 4000.0 || Math.abs(r.z() - sp.getZ()) > 4000.0) return;
         float ph1 = (float) (Math.random() * 6.2832);
@@ -156,6 +160,7 @@ public final class ServerSide {
             ServerFlood.tick(level);
             ServerGust.tick(level);
             ServerWildfire.tick(level);
+            ServerWave.tick(level);
         }
     }
 

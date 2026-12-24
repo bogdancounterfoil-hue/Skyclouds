@@ -40,6 +40,15 @@ final class ServerGust {
         G.put(id, new double[] {vx, vz, tick, fx, fz, hail});
     }
 
+    /** Вітер гравця: {ux, uz, сила} або null, якщо даних нема. */
+    static double[] windOf(UUID id, long now) {
+        double[] g = G.get(id);
+        if (g == null || now - (long) g[2] > 60L) return null;
+        double s = Math.sqrt(g[0] * g[0] + g[1] * g[1]);
+        if (s < 1.0e-4) return null;
+        return new double[] {g[0] / s, g[1] / s, s};
+    }
+
     static void tick(ServerLevel level) {
         if (G.isEmpty()) return;
         long now = level.getGameTime();

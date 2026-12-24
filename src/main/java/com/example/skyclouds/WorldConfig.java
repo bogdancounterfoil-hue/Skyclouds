@@ -57,6 +57,18 @@ public final class WorldConfig {
             .comment("Fires spread along the wind (faster in drought, stopped by rain) and throw embers")
             .define("wildfires", true);
 
+    public static final ModConfigSpec.BooleanValue WAVES = B
+            .comment("Storm waves of real water run onto the shore when the wind blows from the sea (up to 1 block)")
+            .define("waves", true);
+
+    public static final ModConfigSpec.BooleanValue NATURAL_TSUNAMI = B
+            .comment("Rare natural tsunamis (about once per 13 hours of play), with a 20 second warning")
+            .define("naturalTsunami", true);
+
+    public static final ModConfigSpec.BooleanValue WAVE_DESTRUCTION = B
+            .comment("Waves permanently destroy weak blocks (plants, glass, wood, ...). Blocks with inventories are never destroyed")
+            .define("waveDestruction", true);
+
     public static final ModConfigSpec SPEC = B.build();
 
     private WorldConfig() {}
