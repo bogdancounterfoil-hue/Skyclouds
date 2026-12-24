@@ -32,6 +32,10 @@ final class ServerDrought {
         return Math.max(0.0f, w[0] - (now - (long) w[1]) / DRY_TICKS);
     }
 
+    static float wetness(double x, double z, long now) {
+        return wetAt(x, z, now);
+    }
+
     /** Звіт про дощ біля гравця (раз на ~2 с): мокрий ґрунт гасить посуху, хвилина зливи її ламає. */
     static void rain(ServerLevel level, double x, double z, float inten, float heavy) {
         long now = level.getGameTime();

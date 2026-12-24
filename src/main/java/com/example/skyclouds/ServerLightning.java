@@ -52,6 +52,7 @@ final class ServerLightning {
             BlockPos p = k == 0 ? top : top.offset(RND.nextInt(3) - 1, 0, RND.nextInt(3) - 1);
             if (level.getBlockState(p).isAir() && BaseFireBlock.canBePlacedAt(level, p, Direction.UP)) {
                 level.setBlockAndUpdate(p, BaseFireBlock.getState(level, p));
+                ServerWildfire.add(p);
             }
         }
     }

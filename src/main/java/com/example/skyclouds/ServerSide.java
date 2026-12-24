@@ -155,6 +155,7 @@ public final class ServerSide {
             ServerSeason.tick(level);
             ServerFlood.tick(level);
             ServerGust.tick(level);
+            ServerWildfire.tick(level);
         }
     }
 

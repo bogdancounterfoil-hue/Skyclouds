@@ -68,7 +68,8 @@ final class ServerGust {
             }
             if (now % 10L == 0L && now - (long) g[2] <= 25L) {
                 if (g[5] > 0.35) hailOnGlass(level, p, g[5]);
-                if (s >= 0.08) fireWind(level, p, g[0] / s, g[1] / s, s);
+                if (s >= 0.01) ServerWildfire.wind(p.getUUID(), p.getX(), p.getZ(), g[0] / s, g[1] / s, s, now);
+                fireWind(level, p);
             }
             if (s < 0.04) continue;
             // прискорення за тік: слабке в звичайний вітер, відчутне в шторм (двічі, бо раз на 2 тіки)
@@ -118,35 +119,18 @@ final class ServerGust {
         }
     }
 
-    /**
-     * Основа лісових пожеж: вогонь у вітер перекидається за вітром на 1-3 блоки на горючі блоки
-     * (листя, дошки, суха трава, кущі). Лише навколо гравців, вибірково, без сканування світу.
-     */
-    private static void fireWind(ServerLevel level, Player p, double ux, double uz, double s) {
+    /** Знаходить відкриті вогнища навколо гравця й передає їх лісовій пожежі (вона розповзається за вітром). */
+    private static void fireWind(ServerLevel level, Player p) {
         if (!level.getGameRules().getBoolean(GameRules.RULE_DOFIRETICK)) return;
         for (int i = 0; i < 40; i++) {
             int x = (int) Math.floor(p.getX()) + RND.nextInt(65) - 32;
             int z = (int) Math.floor(p.getZ()) + RND.nextInt(65) - 32;
             if (!level.hasChunkAt(new BlockPos(x, 64, z))) continue;
             int h = level.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z);
-            BlockPos fire = null;
-            for (int dy = 0; dy <= 1 && fire == null; dy++) {
+            for (int dy = 0; dy <= 1; dy++) {
                 BlockPos q = new BlockPos(x, h + dy, z);
-                if (level.getBlockState(q).is(Blocks.FIRE)) fire = q;
+                if (level.getBlockState(q).is(Blocks.FIRE)) ServerWildfire.add(q);
             }
-            if (fire == null) continue;
-            float chance = (float) Math.min(0.6, s * 3.0) * (1.0f + 0.8f * Drought.at(level.getDayTime(), x, z));
-            if (RND.nextFloat() > chance) continue;
-            int k = 1 + RND.nextInt(3);
-            BlockPos t = fire.offset((int) Math.round(ux * k), RND.nextInt(3) - 1, (int) Math.round(uz * k));
-            if (!level.getBlockState(t).isAir() || !Blocks.FIRE.defaultBlockState().canSurvive(level, t)) continue;
-            boolean fuel = level.getBlockState(t.below()).isFlammable(level, t.below(), Direction.UP);
-            for (Direction d : Direction.Plane.HORIZONTAL) {
-                if (fuel) break;
-                BlockPos n = t.relative(d);
-                fuel = level.getBlockState(n).isFlammable(level, n, d.getOpposite());
-            }
-            if (fuel) level.setBlockAndUpdate(t, Blocks.FIRE.defaultBlockState());
         }
     }
 }

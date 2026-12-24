@@ -53,6 +53,10 @@ public final class WorldConfig {
             .comment("Strong wind carries arrows and thrown things and pushes elytra flyers")
             .define("windProjectiles", true);
 
+    public static final ModConfigSpec.BooleanValue WILDFIRES = B
+            .comment("Fires spread along the wind (faster in drought, stopped by rain) and throw embers")
+            .define("wildfires", true);
+
     public static final ModConfigSpec SPEC = B.build();
 
     private WorldConfig() {}
