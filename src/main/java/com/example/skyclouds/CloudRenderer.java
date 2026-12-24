@@ -511,10 +511,10 @@ public final class CloudRenderer {
                     float z1 = z0 + cell;
 
                     // низ: дзеркальний, пологіший, темніший
-                    bb.addVertex(x0, -BELLY * hgt[a], z0).setColor(color(bot[a], alp[a]));
-                    bb.addVertex(x0, -BELLY * hgt[b], z1).setColor(color(bot[b], alp[b]));
-                    bb.addVertex(x1, -BELLY * hgt[c], z1).setColor(color(bot[c], alp[c]));
-                    bb.addVertex(x1, -BELLY * hgt[d], z0).setColor(color(bot[d], alp[d]));
+                    bb.addVertex(x0, -Math.min(BELLY * hgt[a], 14.0f), z0).setColor(color(bot[a], alp[a]));
+                    bb.addVertex(x0, -Math.min(BELLY * hgt[b], 14.0f), z1).setColor(color(bot[b], alp[b]));
+                    bb.addVertex(x1, -Math.min(BELLY * hgt[c], 14.0f), z1).setColor(color(bot[c], alp[c]));
+                    bb.addVertex(x1, -Math.min(BELLY * hgt[d], 14.0f), z0).setColor(color(bot[d], alp[d]));
                 }
             }
             MeshData mesh = bb.build();

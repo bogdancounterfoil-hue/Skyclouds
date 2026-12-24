@@ -59,6 +59,7 @@ final class RainShafts {
                        Matrix4f mv, Matrix4f proj) {
         double ox = Wind.x(partial);
         double oz = Wind.z(partial);
+        proj = Projection.extendFar(proj, 12000.0f);   // стовпи на справжніх відстанях, як суперкомірка й торнадо
         float far = Projection.far(proj);
         BufferBuilder bb = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
         int quads = 0;

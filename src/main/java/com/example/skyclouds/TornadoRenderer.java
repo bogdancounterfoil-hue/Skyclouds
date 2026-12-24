@@ -61,6 +61,7 @@ final class TornadoRenderer {
         list.sort((a, b) -> Double.compare(d2(a, cam, ox, oz, time), d2(b, cam, ox, oz, time)));
         if (list.size() > MAX) list = list.subList(0, MAX);
 
+        projection = Projection.extendFar(projection, 12000.0f);   // воронка малюється на справжній відстані: без радіального стискання вершин, що рвало її
         float far = Projection.far(projection);
         RenderSystem.setShader(GameRenderer::getPositionColorShader);
         RenderSystem.depthMask(true);
