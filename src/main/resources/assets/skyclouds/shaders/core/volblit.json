@@ -1,0 +1,16 @@
+{
+    "blend": {
+        "func": "add",
+        "srcrgb": "one",
+        "dstrgb": "1-srcalpha"
+    },
+    "vertex": "skyclouds:volclouds",
+    "fragment": "skyclouds:volblit",
+    "attributes": [
+        "Position"
+    ],
+    "samplers": [
+        { "name": "Src" }
+    ],
+    "uniforms": []
+}

@@ -20,6 +20,20 @@ float hash13(vec3 p) {
     return fract((p3.x + p3.y) * p3.z);
 }
 
+float hash12(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+}
+
+float noise2(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash12(i), hash12(i + vec2(1.0, 0.0)), f.x),
+               mix(hash12(i + vec2(0.0, 1.0)), hash12(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+
 float noise3(vec3 p) {
     vec3 i = floor(p);
     vec3 f = fract(p);
@@ -38,12 +52,12 @@ float noise3(vec3 p) {
 float fbm2(vec2 p) {
     float s = 0.0;
     float a = 0.5;
-    for (int i = 0; i < 4; i++) {
-        s += a * noise3(vec3(p, 3.7 * float(i)));
+    for (int i = 0; i < 3; i++) {
+        s += a * noise2(p);
         p = p * 2.03 + 11.1;
         a *= 0.5;
     }
-    return s / 0.9375;
+    return s / 0.875;
 }
 
 float storm(vec2 cxz) {
@@ -60,9 +74,8 @@ float cloudMask(vec2 xz) {
     return max(cm, smoothstep(0.02, 0.30, storm(xz)));
 }
 
-// густина в точці світу
-float density(vec3 p, float cm) {
-    float s = storm(p.xz - P1.xy);
+// густина в точці світу; s: інтенсивність грози в цій точці; full: повна деталізація (для світла достатньо спрощеної)
+float density(vec3 p, float cm, float s, bool full) {
     float th = P0.y * (0.45 + 0.55 * cm) * (1.0 + 0.9 * s);
     float h = (p.y - P0.x) / th;
     if (h <= 0.0 || h >= 1.0) return 0.0;
@@ -70,8 +83,13 @@ float density(vec3 p, float cm) {
     vec3 q = vec3(p.x - P1.x, p.y, p.z - P1.y) * 0.045;
     // "пухнасті" шари: 1-|2n-1| дає округлі горбки з гострими западинами
     float n1 = 1.0 - abs(2.0 * noise3(q) - 1.0);
-    float n2 = 1.0 - abs(2.0 * noise3(q * 2.3 + 5.0) - 1.0);
-    float det = 0.55 * n1 + 0.30 * n2 + 0.15 * noise3(q * 5.1 + 9.0);
+    float det;
+    if (full) {
+        float n2 = 1.0 - abs(2.0 * noise3(q * 2.3 + 5.0) - 1.0);
+        det = 0.55 * n1 + 0.30 * n2 + 0.15 * noise3(q * 5.1 + 9.0);
+    } else {
+        det = 0.75 * n1 + 0.25;
+    }
     float d = cm * profile * (1.35 + 0.6 * s) - (1.0 - det) * (0.55 - 0.25 * s);
     return clamp(d * 2.6, 0.0, 1.0);
 }
@@ -118,14 +136,13 @@ void main() {
         vec3 p = o + dir * t;
         float cm = cloudMask(p.xz - P1.xy);
         if (cm > 0.01) {
-            float dn = density(p, cm);
+            float sS = storm(p.xz - P1.xy);
+            float dn = density(p, cm, sS, true);
             if (dn > 0.01) {
-                // скільки хмари між точкою й сонцем
-                float l = density(p + sun * 8.0, cloudMask(p.xz + sun.xz * 8.0 - P1.xy))
-                        + density(p + sun * 22.0, cloudMask(p.xz + sun.xz * 22.0 - P1.xy))
-                        + density(p + sun * 46.0, cloudMask(p.xz + sun.xz * 46.0 - P1.xy));
-                float sS = storm(p.xz - P1.xy);
-                float shadow = exp(-l * (0.95 + 0.9 * sS));
+                // скільки хмари між точкою й сонцем (покриття й грозу беремо з поточної точки: вони змінюються повільно)
+                float l = density(p + sun * 10.0, cm, sS, false)
+                        + density(p + sun * 30.0, cm, sS, false);
+                float shadow = exp(-l * (1.25 + 0.9 * sS));
                 float powder = 1.0 - exp(-dn * 4.0);
                 float cosS = dot(dir, sun);
                 float silver = pow(max(cosS, 0.0), 8.0) * 0.6 * shadow;
