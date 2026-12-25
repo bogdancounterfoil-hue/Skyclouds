@@ -2,10 +2,12 @@
 
 // Прототип об'ємних хмар: промінь проходить шар хмар, густина з шуму, світло від сонця через кілька проб.
 uniform sampler2D Depth;
+uniform sampler2D Storm;   // R: інтенсивність гроз із моду (CPU)
 uniform mat4 InvPV;
 uniform vec4 CamPos;   // xyz: камера у світі
 uniform vec4 P0;       // x: низ шару, y: товщина, z: покриття 0..1, w: час (тіки)
 uniform vec4 P1;       // xy: зсув вітру, z: кількість кроків, w: день 0..1
+uniform vec4 P2;       // xy: центр карти гроз (простір хмар), z: півсторона, w: є грози
 uniform vec4 SunDir;   // xyz: напрямок на сонце
 uniform vec4 Tint;     // rgb: загальне затемнення (шторм, ніч)
 
@@ -44,15 +46,24 @@ float fbm2(vec2 p) {
     return s / 0.9375;
 }
 
+float storm(vec2 cxz) {
+    vec2 uv = (cxz - P2.xy) / (2.0 * P2.z) + 0.5;
+    if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return 0.0;
+    return texture(Storm, uv).r * P2.w;
+}
+
 float cloudMask(vec2 xz) {
     float m = fbm2(xz * 0.0016 + vec2(P0.w * 0.00002, 0.0));
     float lo = 1.0 - P0.z - 0.10;
-    return smoothstep(lo, lo + 0.30, m);
+    float cm = smoothstep(lo, lo + 0.30, m);
+    // під грозою хмара є завжди, навіть якщо звичайного покриття там нема
+    return max(cm, smoothstep(0.02, 0.30, storm(xz)));
 }
 
 // густина в точці світу
 float density(vec3 p, float cm) {
-    float th = P0.y * (0.45 + 0.55 * cm);
+    float s = storm(p.xz - P1.xy);
+    float th = P0.y * (0.45 + 0.55 * cm) * (1.0 + 0.9 * s);
     float h = (p.y - P0.x) / th;
     if (h <= 0.0 || h >= 1.0) return 0.0;
     float profile = smoothstep(0.0, 0.10, h) * (1.0 - smoothstep(0.35, 1.0, h));
@@ -61,7 +72,7 @@ float density(vec3 p, float cm) {
     float n1 = 1.0 - abs(2.0 * noise3(q) - 1.0);
     float n2 = 1.0 - abs(2.0 * noise3(q * 2.3 + 5.0) - 1.0);
     float det = 0.55 * n1 + 0.30 * n2 + 0.15 * noise3(q * 5.1 + 9.0);
-    float d = cm * profile * 1.35 - (1.0 - det) * 0.55;
+    float d = cm * profile * (1.35 + 0.6 * s) - (1.0 - det) * (0.55 - 0.25 * s);
     return clamp(d * 2.6, 0.0, 1.0);
 }
 
@@ -113,13 +124,14 @@ void main() {
                 float l = density(p + sun * 8.0, cloudMask(p.xz + sun.xz * 8.0 - P1.xy))
                         + density(p + sun * 22.0, cloudMask(p.xz + sun.xz * 22.0 - P1.xy))
                         + density(p + sun * 46.0, cloudMask(p.xz + sun.xz * 46.0 - P1.xy));
-                float shadow = exp(-l * 0.95);
+                float sS = storm(p.xz - P1.xy);
+                float shadow = exp(-l * (0.95 + 0.9 * sS));
                 float powder = 1.0 - exp(-dn * 4.0);
                 float cosS = dot(dir, sun);
                 float silver = pow(max(cosS, 0.0), 8.0) * 0.6 * shadow;
-                float hf = clamp((p.y - P0.x) / (P0.y * (0.45 + 0.55 * cm)), 0.0, 1.0);
-                vec3 lit = ambCol * ((0.80 + 0.25 * (1.0 - dn)) * (0.62 + 0.38 * hf))
-                         + sunCol * (shadow * (0.40 + 0.60 * powder) + silver);
+                float hf = clamp((p.y - P0.x) / (P0.y * (0.45 + 0.55 * cm) * (1.0 + 0.9 * sS)), 0.0, 1.0);
+                vec3 lit = ambCol * ((0.80 + 0.25 * (1.0 - dn)) * (0.62 + 0.38 * hf)) * (1.0 - 0.60 * sS)
+                         + sunCol * (shadow * (0.40 + 0.60 * powder) + silver) * (1.0 - 0.55 * sS);
                 float a = 1.0 - exp(-dn * dt * 0.05);
                 col += T * a * lit;
                 T *= 1.0 - a;
