@@ -30,16 +30,16 @@ public final class CloudConfig {
             .defineInRange("windSpeed", 0.05, 0.0, 2.0);
 
     public static final ModConfigSpec.BooleanValue VOLUMETRIC = B
-            .comment("Volumetric clouds drawn by a shader in fair weather (heavier on the GPU, falls back to normal clouds if the shader fails). /vortex volclouds on|off")
-            .define("volumetricClouds", true);
+            .comment("Volumetric clouds drawn by a shader in fair weather (heavier on the GPU, falls back to normal clouds if the shader fails).")
+            .define("volumetricCloudsOn", true);
 
     public static final ModConfigSpec.DoubleValue VOL_SCALE = B
-            .comment("Resolution of the volumetric clouds relative to the screen (0.35 - 1.0). 0.5 = four times fewer pixels, much faster")
-            .defineInRange("volumetricScale", 0.5, 0.35, 1.0);
+            .comment("Resolution of the volumetric clouds relative to the screen (0.35 - 1.0). 0.5 = four times fewer pixels (faster, grainier), 0.7 = balanced, 1.0 = sharpest")
+            .defineInRange("volumetricResolution", 0.7, 0.35, 1.0);
 
     public static final ModConfigSpec.IntValue VOL_QUALITY = B
             .comment("Volumetric cloud quality 1-3 (ray steps 18/26/36). Lower = faster")
-            .defineInRange("volumetricQuality", 1, 1, 3);
+            .defineInRange("volumetricQualityLevel", 2, 1, 3);
 
     public static final ModConfigSpec.BooleanValue NATURAL_STORMS = B
             .comment("Storms form on their own from clouds. Summoned storms (/vortex summon) work either way")
