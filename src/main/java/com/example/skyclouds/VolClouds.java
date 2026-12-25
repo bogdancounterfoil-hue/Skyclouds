@@ -8,7 +8,9 @@ import com.mojang.blaze3d.vertex.Tesselator;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
+import com.mojang.blaze3d.platform.NativeImage;
 import net.minecraft.client.renderer.ShaderInstance;
+import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
@@ -23,7 +25,68 @@ public final class VolClouds {
     private static ShaderInstance shader;
     private static String error = "not loaded";
 
-    private VolClouds() {}
+    // карта гроз для шейдера: інтенсивність Storms.intensity на сітці N x N навколо камери (у просторі хмар);
+    // будується частинами по кілька рядків за кадр, щоб не було підвисань
+    private static final int N = 64;
+    private static final int ROWS_PER_CALL = 8;
+    private static final float HALF = 2400.0f;
+    private static DynamicTexture stormTex;
+    private static float centerX;
+    private static float centerZ;
+    private static float nextX;
+    private static float nextZ;
+    private static int row = N;           // N: збірка не йде
+    private static long lastBuild = Long.MIN_VALUE;
+    private static boolean stormClear = true;
+
+    private static void ensureTex() {
+        if (stormTex == null) {
+            stormTex = new DynamicTexture(N, N, true);
+            stormTex.setFilter(true, false);
+        }
+    }
+
+    private static void updateStorms(float camXs, float camZs, float time, long gameTime) {
+        ensureTex();
+        NativeImage img = stormTex.getPixels();
+        if (img == null) return;
+        if (Storms.activeSize() == 0) {
+            row = N;
+            if (!stormClear) {
+                for (int y = 0; y < N; y++) for (int x = 0; x < N; x++) img.setPixelRGBA(x, y, 0xFF000000);
+                stormTex.upload();
+                stormClear = true;
+            }
+            return;
+        }
+        if (row >= N) {
+            float cx = Math.round(camXs / 64.0f) * 64.0f;
+            float cz = Math.round(camZs / 64.0f) * 64.0f;
+            boolean moved = Math.abs(cx - centerX) > 1.0f || Math.abs(cz - centerZ) > 1.0f;
+            if (!moved && !stormClear && gameTime - lastBuild < 10L) return;
+            nextX = cx;
+            nextZ = cz;
+            row = 0;
+            lastBuild = gameTime;
+        }
+        float texel = 2.0f * HALF / N;
+        int end = Math.min(N, row + ROWS_PER_CALL);
+        for (int y = row; y < end; y++) {
+            float z = nextZ - HALF + (y + 0.5f) * texel;
+            for (int x = 0; x < N; x++) {
+                float xs = nextX - HALF + (x + 0.5f) * texel;
+                int v = Mth.clamp((int) (Storms.intensity(xs, z, time) * 255.0f), 0, 255);
+                img.setPixelRGBA(x, y, 0xFF000000 | v);
+            }
+        }
+        row = end;
+        if (row >= N) {
+            centerX = nextX;
+            centerZ = nextZ;
+            stormTex.upload();
+            stormClear = false;
+        }
+    }
 
     public static void onShaders(RegisterShadersEvent event) {
         try {
@@ -61,6 +124,7 @@ public final class VolClouds {
         int q = Mth.clamp(CloudConfig.VOL_QUALITY.get(), 1, 3);
         float steps = q == 1 ? 18.0f : q == 2 ? 26.0f : 36.0f;
 
+        updateStorms((float) (cam.x - wx), (float) (cam.z - wz), time, level.getGameTime());
         Matrix4f inv = new Matrix4f(projection).mul(modelView).invert();
         sh.safeGetUniform("InvPV").set(inv);
         sh.safeGetUniform("CamPos").set((float) cam.x, (float) cam.y, (float) cam.z, 0.0f);
@@ -68,7 +132,9 @@ public final class VolClouds {
         sh.safeGetUniform("P1").set((float) wx, (float) wz, steps, day);
         sh.safeGetUniform("SunDir").set(sx, sy, 0.0f, 0.0f);
         sh.safeGetUniform("Tint").set(r, g, b, 1.0f);
+        sh.safeGetUniform("P2").set(centerX, centerZ, HALF, !stormClear ? 1.0f : 0.0f);
         sh.setSampler("Depth", mc.getMainRenderTarget().getDepthTextureId());
+        sh.setSampler("Storm", stormTex.getId());
 
         RenderSystem.setShader(() -> sh);
         RenderSystem.disableDepthTest();

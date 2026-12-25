@@ -179,7 +179,7 @@ public final class CloudRenderer {
 
         StormFog.drawDome(modelView, projection);
         // експериментальні об'ємні хмари шейдером: лише коли немає гроз (грози малюють звичайні сітки)
-        boolean vol = VolClouds.ready() && Storms.activeSize() == 0;
+        boolean vol = VolClouds.ready();
         if (vol) {
             VolClouds.render(level, cam, partial, time, height, wx, wz, (float) coverage, r2, g2, b2, modelView, projection);
             RenderSystem.enableBlend();
