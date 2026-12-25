@@ -21,5 +21,6 @@ public class SkyCloudsMod {
         modBus.addListener(Net::register);
         ModBlocks.register(modBus);
         if (FMLEnvironment.dist == Dist.CLIENT) modBus.addListener(ClientBlocks::renderers);
+        if (FMLEnvironment.dist == Dist.CLIENT) modBus.addListener(VolClouds::onShaders);
     }
 }

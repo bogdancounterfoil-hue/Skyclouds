@@ -90,6 +90,12 @@ public final class VortexCommand {
                                                 .executes(ctx -> setDate(
                                                         com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "month") - 1,
                                                         com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "day"))))))
+                        .then(Commands.literal("volclouds")
+                                .executes(ctx -> volStatus())
+                                .then(Commands.literal("on").executes(ctx -> volSet(true)))
+                                .then(Commands.literal("off").executes(ctx -> volSet(false)))
+                                .then(Commands.argument("quality", com.mojang.brigadier.arguments.IntegerArgumentType.integer(1, 3))
+                                        .executes(ctx -> volQuality(com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "quality")))))
                         .then(Commands.literal("atmo").executes(ctx -> atmo()))
                         .then(Commands.literal("debug").executes(ctx -> debug()))
                         .then(Commands.literal("blockwind").executes(ctx -> blockWind()))
@@ -106,6 +112,24 @@ public final class VortexCommand {
         if (player != null) {
             player.displayClientMessage(Component.literal(text), false);
         }
+    }
+
+    private static int volStatus() {
+        say("Volumetric clouds: " + (CloudConfig.VOLUMETRIC.get() ? "ON" : "off") + ", quality " + CloudConfig.VOL_QUALITY.get()
+                + ", " + VolClouds.status() + ". Used only in fair weather (no active storms).");
+        return 1;
+    }
+
+    private static int volSet(boolean on) {
+        CloudConfig.VOLUMETRIC.set(on);
+        say("Volumetric clouds " + (on ? "ON" : "off") + ". " + VolClouds.status());
+        return 1;
+    }
+
+    private static int volQuality(int q) {
+        CloudConfig.VOL_QUALITY.set(q);
+        say("Volumetric cloud quality: " + q);
+        return 1;
     }
 
     private static int tsunami(double height, int width) {

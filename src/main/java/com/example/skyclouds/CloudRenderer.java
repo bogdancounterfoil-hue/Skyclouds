@@ -178,12 +178,20 @@ public final class CloudRenderer {
         debugFarExtent = FAR.extent;
 
         StormFog.drawDome(modelView, projection);
+        // експериментальні об'ємні хмари шейдером: лише коли немає гроз (грози малюють звичайні сітки)
+        boolean vol = VolClouds.ready() && Storms.activeSize() == 0;
+        if (vol) {
+            VolClouds.render(level, cam, partial, time, height, wx, wz, (float) coverage, r2, g2, b2, modelView, projection);
+            RenderSystem.enableBlend();
+            RenderSystem.defaultBlendFunc();
+            RenderSystem.disableCull();
+        }
         RenderSystem.setShader(GameRenderer::getPositionColorShader);
 
         // найдальші хмари: без запису глибини, щоб не перекривали ближчі шари
         RenderSystem.depthMask(false);
         RenderSystem.setShaderColor(r2, g2, b2, 1.0f);
-        HorizonRenderer.draw(cam, wx, wz, height, modelView, projection);
+        if (!vol) HorizonRenderer.draw(cam, wx, wz, height, modelView, projection);
         RenderSystem.depthMask(true);
 
         // об'ємні суперкомірки і шквальні лінії
@@ -194,8 +202,10 @@ public final class CloudRenderer {
         // шари хмар без запису глибини: напівпрозорі квадрати не перекривають один одного дірками
         RenderSystem.depthMask(false);
         RenderSystem.setShaderColor(r2, g2, b2, 1.0f);
-        FAR.draw(modelView, projection, cam, wx, wz, height);
-        NEAR.draw(modelView, projection, cam, wx, wz, height);
+        if (!vol) {
+            FAR.draw(modelView, projection, cam, wx, wz, height);
+            NEAR.draw(modelView, projection, cam, wx, wz, height);
+        }
         RenderSystem.depthMask(true);
 
         if (CloudConfig.RAIN_SHAFTS.get()) {
