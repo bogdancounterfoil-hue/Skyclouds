@@ -59,7 +59,7 @@ public final class VolClouds {
         float sx = (float) -Math.sin(th);
         float sy = (float) Math.cos(th);
         int q = Mth.clamp(CloudConfig.VOL_QUALITY.get(), 1, 3);
-        float steps = q == 1 ? 14.0f : q == 2 ? 22.0f : 32.0f;
+        float steps = q == 1 ? 18.0f : q == 2 ? 26.0f : 36.0f;
 
         Matrix4f inv = new Matrix4f(projection).mul(modelView).invert();
         sh.safeGetUniform("InvPV").set(inv);

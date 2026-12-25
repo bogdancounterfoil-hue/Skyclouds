@@ -34,7 +34,7 @@ public final class CloudConfig {
             .define("volumetricClouds", false);
 
     public static final ModConfigSpec.IntValue VOL_QUALITY = B
-            .comment("Volumetric cloud quality 1-3 (ray steps 14/22/32). Lower = faster")
+            .comment("Volumetric cloud quality 1-3 (ray steps 18/26/36). Lower = faster")
             .defineInRange("volumetricQuality", 1, 1, 3);
 
     public static final ModConfigSpec.BooleanValue NATURAL_STORMS = B
