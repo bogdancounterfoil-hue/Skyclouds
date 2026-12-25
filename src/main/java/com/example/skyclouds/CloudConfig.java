@@ -30,8 +30,8 @@ public final class CloudConfig {
             .defineInRange("windSpeed", 0.05, 0.0, 2.0);
 
     public static final ModConfigSpec.BooleanValue VOLUMETRIC = B
-            .comment("EXPERIMENTAL: volumetric clouds drawn by a shader in fair weather (heavier on the GPU). /vortex volclouds on|off")
-            .define("volumetricClouds", false);
+            .comment("Volumetric clouds drawn by a shader in fair weather (heavier on the GPU, falls back to normal clouds if the shader fails). /vortex volclouds on|off")
+            .define("volumetricClouds", true);
 
     public static final ModConfigSpec.IntValue VOL_QUALITY = B
             .comment("Volumetric cloud quality 1-3 (ray steps 18/26/36). Lower = faster")
