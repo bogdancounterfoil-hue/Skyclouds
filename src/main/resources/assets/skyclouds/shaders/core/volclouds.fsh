@@ -1,0 +1,130 @@
+#version 150
+
+// Прототип об'ємних хмар: промінь проходить шар хмар, густина з шуму, світло від сонця через кілька проб.
+uniform sampler2D Depth;
+uniform mat4 InvPV;
+uniform vec4 CamPos;   // xyz: камера у світі
+uniform vec4 P0;       // x: низ шару, y: товщина, z: покриття 0..1, w: час (тіки)
+uniform vec4 P1;       // xy: зсув вітру, z: кількість кроків, w: день 0..1
+uniform vec4 SunDir;   // xyz: напрямок на сонце
+uniform vec4 Tint;     // rgb: загальне затемнення (шторм, ніч)
+
+in vec2 ndc;
+out vec4 fragColor;
+
+float hash13(vec3 p) {
+    vec3 p3 = fract(p * 0.1031);
+    p3 += dot(p3, p3.zyx + 31.32);
+    return fract((p3.x + p3.y) * p3.z);
+}
+
+float noise3(vec3 p) {
+    vec3 i = floor(p);
+    vec3 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float a = hash13(i);
+    float b = hash13(i + vec3(1.0, 0.0, 0.0));
+    float c = hash13(i + vec3(0.0, 1.0, 0.0));
+    float d = hash13(i + vec3(1.0, 1.0, 0.0));
+    float e = hash13(i + vec3(0.0, 0.0, 1.0));
+    float g = hash13(i + vec3(1.0, 0.0, 1.0));
+    float h = hash13(i + vec3(0.0, 1.0, 1.0));
+    float k = hash13(i + vec3(1.0, 1.0, 1.0));
+    return mix(mix(mix(a, b, f.x), mix(c, d, f.x), f.y), mix(mix(e, g, f.x), mix(h, k, f.x), f.y), f.z);
+}
+
+float fbm2(vec2 p) {
+    float s = 0.0;
+    float a = 0.5;
+    for (int i = 0; i < 4; i++) {
+        s += a * noise3(vec3(p, 3.7 * float(i)));
+        p = p * 2.03 + 11.1;
+        a *= 0.5;
+    }
+    return s / 0.9375;
+}
+
+float cloudMask(vec2 xz) {
+    float m = fbm2(xz * 0.0011 + vec2(P0.w * 0.00002, 0.0));
+    float lo = 1.0 - P0.z - 0.10;
+    return smoothstep(lo, lo + 0.22, m);
+}
+
+// густина в точці світу
+float density(vec3 p, float cm) {
+    float th = P0.y * (0.30 + 0.70 * cm);
+    float h = (p.y - P0.x) / th;
+    if (h <= 0.0 || h >= 1.0) return 0.0;
+    float profile = smoothstep(0.0, 0.12, h) * (1.0 - smoothstep(0.50, 1.0, h));
+    vec3 q = vec3(p.x - P1.x, p.y, p.z - P1.y) * 0.020;
+    float det = 0.55 * noise3(q) + 0.30 * noise3(q * 2.3 + 5.0) + 0.15 * noise3(q * 5.1 + 9.0);
+    float d = cm * profile * 1.15 - (1.0 - det) * 0.50;
+    return clamp(d * 3.0, 0.0, 1.0);
+}
+
+void main() {
+    vec4 far4 = InvPV * vec4(ndc, 1.0, 1.0);
+    vec3 dir = normalize(far4.xyz / far4.w);
+    vec3 o = CamPos.xyz;
+
+    float y0 = P0.x;
+    float y1 = P0.x + P0.y;
+    if (abs(dir.y) < 0.0005) discard;
+    float ta = (y0 - o.y) / dir.y;
+    float tb = (y1 - o.y) / dir.y;
+    float tn = max(min(ta, tb), 0.0);
+    float tf = max(ta, tb);
+    if (tf <= 0.0 || tn > 7000.0) discard;
+    tf = min(tf, tn + 2400.0);
+
+    // не малюємо хмари за землею
+    vec2 uv = ndc * 0.5 + 0.5;
+    float dz = texture(Depth, uv).r;
+    if (dz < 1.0) {
+        vec4 wp = InvPV * vec4(ndc, dz * 2.0 - 1.0, 1.0);
+        float terr = length(wp.xyz / wp.w);
+        tf = min(tf, terr);
+    }
+    if (tn >= tf) discard;
+
+    float steps = P1.z;
+    float dt = (tf - tn) / steps;
+    float jit = hash13(vec3(gl_FragCoord.xy, fract(P0.w * 0.013)));
+    float t = tn + dt * jit;
+
+    float day = P1.w;
+    vec3 sunCol = vec3(1.0, 0.95, 0.84) * (1.3 * day);
+    vec3 ambCol = vec3(0.50, 0.60, 0.78) * (0.22 + 0.78 * day);
+    vec3 sun = normalize(SunDir.xyz);
+
+    float T = 1.0;
+    vec3 col = vec3(0.0);
+    for (int i = 0; i < 40; i++) {
+        if (float(i) >= steps) break;
+        vec3 p = o + dir * t;
+        float cm = cloudMask(p.xz - P1.xy);
+        if (cm > 0.01) {
+            float dn = density(p, cm);
+            if (dn > 0.01) {
+                // скільки хмари між точкою й сонцем
+                float l = density(p + sun * 14.0, cloudMask(p.xz + sun.xz * 14.0 - P1.xy))
+                        + density(p + sun * 38.0, cloudMask(p.xz + sun.xz * 38.0 - P1.xy));
+                float shadow = exp(-l * 1.6);
+                float powder = 1.0 - exp(-dn * 4.0);
+                float cosS = dot(dir, sun);
+                float silver = pow(max(cosS, 0.0), 10.0) * 0.6 * shadow;
+                vec3 lit = ambCol * (0.55 + 0.45 * (1.0 - dn)) + sunCol * (shadow * (0.35 + 0.65 * powder) + silver);
+                float a = 1.0 - exp(-dn * dt * 0.045);
+                col += T * a * lit;
+                T *= 1.0 - a;
+                if (T < 0.03) break;
+            }
+        }
+        t += dt;
+    }
+
+    // далекі хмари тонуть у серпанку
+    float fade = 1.0 - smoothstep(3500.0, 7000.0, tn);
+    float alpha = (1.0 - T) * fade;
+    fragColor = vec4(col * Tint.rgb * fade, alpha);
+}
