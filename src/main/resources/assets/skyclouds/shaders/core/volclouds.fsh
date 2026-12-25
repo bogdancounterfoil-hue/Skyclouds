@@ -60,18 +60,30 @@ float fbm2(vec2 p) {
     return s / 0.875;
 }
 
+// білінійна вибірка вручну: на деяких драйверах фільтр текстури не діє, і виходять квадрати
+float stormTexel(vec2 uv) {
+    return texture(Storm, uv).r;
+}
+
 float storm(vec2 cxz) {
     vec2 uv = (cxz - P2.xy) / (2.0 * P2.z) + 0.5;
     if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return 0.0;
-    return texture(Storm, uv).r * P2.w;
+    vec2 sz = vec2(textureSize(Storm, 0));
+    vec2 t = uv * sz - 0.5;
+    vec2 f = fract(t);
+    vec2 b = (floor(t) + 0.5) / sz;
+    vec2 o = 1.0 / sz;
+    float v = mix(mix(stormTexel(b), stormTexel(b + vec2(o.x, 0.0)), f.x),
+                  mix(stormTexel(b + vec2(0.0, o.y)), stormTexel(b + o), f.x), f.y);
+    return smoothstep(0.0, 1.0, v) * P2.w;
 }
 
-float cloudMask(vec2 xz) {
+float cloudMask(vec2 xz, float sv) {
     float m = fbm2(xz * 0.0016 + vec2(P0.w * 0.00002, 0.0));
     float lo = 1.0 - P0.z - 0.10;
     float cm = smoothstep(lo, lo + 0.30, m);
     // під грозою хмара є завжди, навіть якщо звичайного покриття там нема
-    return max(cm, smoothstep(0.02, 0.30, storm(xz)));
+    return max(cm, smoothstep(0.02, 0.30, sv));
 }
 
 // густина в точці світу; s: інтенсивність грози в цій точці; full: повна деталізація (для світла достатньо спрощеної)
@@ -121,7 +133,8 @@ void main() {
 
     float steps = P1.z;
     float dt = (tf - tn) / steps;
-    float jit = hash13(vec3(gl_FragCoord.xy, fract(P0.w * 0.013)));
+    // зернистість: інтерліваний шум градієнта + зсув у часі, далі її згладжує розмиття при виведенні на екран
+    float jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))) + fract(P0.w * 0.618034));
     float t = tn + dt * jit;
 
     float day = P1.w;
@@ -134,9 +147,9 @@ void main() {
     for (int i = 0; i < 40; i++) {
         if (float(i) >= steps) break;
         vec3 p = o + dir * t;
-        float cm = cloudMask(p.xz - P1.xy);
+        float sS = storm(p.xz - P1.xy);
+        float cm = cloudMask(p.xz - P1.xy, sS);
         if (cm > 0.01) {
-            float sS = storm(p.xz - P1.xy);
             float dn = density(p, cm, sS, true);
             if (dn > 0.01) {
                 // скільки хмари між точкою й сонцем (покриття й грозу беремо з поточної точки: вони змінюються повільно)
