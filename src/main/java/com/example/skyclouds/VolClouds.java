@@ -9,6 +9,8 @@ import com.mojang.blaze3d.vertex.VertexFormat;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import com.mojang.blaze3d.platform.NativeImage;
+import com.mojang.blaze3d.pipeline.RenderTarget;
+import com.mojang.blaze3d.pipeline.TextureTarget;
 import net.minecraft.client.renderer.ShaderInstance;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.resources.ResourceLocation;
@@ -23,6 +25,8 @@ import org.joml.Matrix4f;
  */
 public final class VolClouds {
     private static ShaderInstance shader;
+    private static ShaderInstance blit;
+    private static RenderTarget low;
     private static String error = "not loaded";
 
     // карта гроз для шейдера: інтенсивність Storms.intensity на сітці N x N навколо камери (у просторі хмар);
@@ -101,6 +105,23 @@ public final class VolClouds {
             error = String.valueOf(e.getMessage());
             com.mojang.logging.LogUtils.getLogger().error("Vortex: volumetric cloud shader failed to load", e);
         }
+        try {
+            event.registerShader(new ShaderInstance(event.getResourceProvider(),
+                    ResourceLocation.fromNamespaceAndPath(SkyCloudsMod.MOD_ID, "volblit"), DefaultVertexFormat.POSITION),
+                    sh -> blit = sh);
+        } catch (Exception e) {
+            blit = null;
+            com.mojang.logging.LogUtils.getLogger().error("Vortex: cloud upscale shader failed to load, full resolution will be used", e);
+        }
+    }
+
+    private static void drawQuad() {
+        BufferBuilder bb = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION);
+        bb.addVertex(-1.0f, -1.0f, 0.0f);
+        bb.addVertex(1.0f, -1.0f, 0.0f);
+        bb.addVertex(1.0f, 1.0f, 0.0f);
+        bb.addVertex(-1.0f, 1.0f, 0.0f);
+        BufferUploader.drawWithShader(bb.buildOrThrow());
     }
 
     static boolean ready() {
@@ -136,17 +157,36 @@ public final class VolClouds {
         sh.setSampler("Depth", mc.getMainRenderTarget().getDepthTextureId());
         sh.setSampler("Storm", stormTex.getId());
 
-        RenderSystem.setShader(() -> sh);
         RenderSystem.disableDepthTest();
         RenderSystem.depthMask(false);
         RenderSystem.enableBlend();
         RenderSystem.disableCull();
-        BufferBuilder bb = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION);
-        bb.addVertex(-1.0f, -1.0f, 0.0f);
-        bb.addVertex(1.0f, -1.0f, 0.0f);
-        bb.addVertex(1.0f, 1.0f, 0.0f);
-        bb.addVertex(-1.0f, 1.0f, 0.0f);
-        BufferUploader.drawWithShader(bb.buildOrThrow());
+        float scale = (float) Mth.clamp(CloudConfig.VOL_SCALE.get(), 0.35, 1.0);
+        ShaderInstance bl = blit;
+        if (scale < 0.99f && bl != null) {
+            // хмари у зменшеній роздільності, потім плавне розтягування на екран: пікселів у рази менше
+            int w = Math.max(64, Math.round(mc.getWindow().getWidth() * scale));
+            int h = Math.max(64, Math.round(mc.getWindow().getHeight() * scale));
+            if (low == null) {
+                low = new TextureTarget(w, h, false, Minecraft.ON_OSX);
+                low.setFilterMode(9729);   // GL_LINEAR
+            } else if (low.width != w || low.height != h) {
+                low.resize(w, h, Minecraft.ON_OSX);
+                low.setFilterMode(9729);
+            }
+            low.setClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+            low.clear(Minecraft.ON_OSX);
+            low.bindWrite(true);
+            RenderSystem.setShader(() -> sh);
+            drawQuad();
+            mc.getMainRenderTarget().bindWrite(true);
+            bl.setSampler("Src", low.getColorTextureId());
+            RenderSystem.setShader(() -> bl);
+            drawQuad();
+        } else {
+            RenderSystem.setShader(() -> sh);
+            drawQuad();
+        }
         RenderSystem.enableDepthTest();
         RenderSystem.depthMask(true);
     }

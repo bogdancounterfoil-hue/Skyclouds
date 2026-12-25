@@ -94,6 +94,9 @@ public final class VortexCommand {
                                 .executes(ctx -> volStatus())
                                 .then(Commands.literal("on").executes(ctx -> volSet(true)))
                                 .then(Commands.literal("off").executes(ctx -> volSet(false)))
+                                .then(Commands.literal("scale")
+                                        .then(Commands.argument("value", DoubleArgumentType.doubleArg(0.35, 1.0))
+                                                .executes(ctx -> volScale(DoubleArgumentType.getDouble(ctx, "value")))))
                                 .then(Commands.argument("quality", com.mojang.brigadier.arguments.IntegerArgumentType.integer(1, 3))
                                         .executes(ctx -> volQuality(com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "quality")))))
                         .then(Commands.literal("atmo").executes(ctx -> atmo()))
@@ -123,6 +126,12 @@ public final class VortexCommand {
     private static int volSet(boolean on) {
         CloudConfig.VOLUMETRIC.set(on);
         say("Volumetric clouds " + (on ? "ON" : "off") + ". " + VolClouds.status());
+        return 1;
+    }
+
+    private static int volScale(double v) {
+        CloudConfig.VOL_SCALE.set(v);
+        say("Volumetric cloud resolution: " + v + " of the screen (1.0 = full, lower = faster)");
         return 1;
     }
 

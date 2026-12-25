@@ -33,6 +33,10 @@ public final class CloudConfig {
             .comment("Volumetric clouds drawn by a shader in fair weather (heavier on the GPU, falls back to normal clouds if the shader fails). /vortex volclouds on|off")
             .define("volumetricClouds", true);
 
+    public static final ModConfigSpec.DoubleValue VOL_SCALE = B
+            .comment("Resolution of the volumetric clouds relative to the screen (0.35 - 1.0). 0.5 = four times fewer pixels, much faster")
+            .defineInRange("volumetricScale", 0.5, 0.35, 1.0);
+
     public static final ModConfigSpec.IntValue VOL_QUALITY = B
             .comment("Volumetric cloud quality 1-3 (ray steps 18/26/36). Lower = faster")
             .defineInRange("volumetricQuality", 1, 1, 3);
