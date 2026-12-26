@@ -197,7 +197,7 @@ public final class CloudRenderer {
         // об'ємні суперкомірки і шквальні лінії
         SupercellRenderer.render(cam, partial, time, height, r, g, b, modelView, projection);
         RenderSystem.depthMask(true);
-        SquallRenderer.render(cam, partial, time, height, r, g, b, modelView, projection);
+        if (!vol) SquallRenderer.render(cam, partial, time, height, r, g, b, modelView, projection);
 
         // шари хмар без запису глибини: напівпрозорі квадрати не перекривають один одного дірками
         RenderSystem.depthMask(false);

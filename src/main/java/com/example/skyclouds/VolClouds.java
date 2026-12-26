@@ -43,6 +43,51 @@ public final class VolClouds {
     private static long lastBuild = Long.MIN_VALUE;
     private static boolean stormClear = true;
 
+    /** Інтенсивність гроз для карти: шквали сюди не входять, їх малює шейдер окремо. */
+    private static float stormNoSquall(float xs, float zs, float time) {
+        float best = 0.0f;
+        for (int i = 0; i < Storms.activeSize(); i++) {
+            Storms.Cell c = Storms.active(i);
+            if (c.sq) continue;
+            float v = c.at(xs, zs, time);
+            if (v > best) best = v;
+        }
+        return best;
+    }
+
+    private static void uploadSqualls(ShaderInstance sh, float camXs, float camZs, float time) {
+        Storms.Cell a = null;
+        Storms.Cell b = null;
+        float da = Float.MAX_VALUE;
+        float db = Float.MAX_VALUE;
+        for (int i = 0; i < Storms.activeSize(); i++) {
+            Storms.Cell c = Storms.active(i);
+            if (!c.sq || c.amp(time) <= 0.02f) continue;
+            float dx = c.cx - camXs;
+            float dz = c.cz - camZs;
+            float d = dx * dx + dz * dz;
+            if (d < da) {
+                b = a;
+                db = da;
+                a = c;
+                da = d;
+            } else if (d < db) {
+                b = c;
+                db = d;
+            }
+        }
+        int n = (a != null ? 1 : 0) + (b != null ? 1 : 0);
+        sh.safeGetUniform("P3").set((float) n, 0.0f, 0.0f, 0.0f);
+        if (a != null) {
+            sh.safeGetUniform("SqA0").set(a.cx, a.cz, a.nx, a.nz);
+            sh.safeGetUniform("SqA1").set(a.lineHalf(time), a.lineDepth(time), a.amp(time), 0.0f);
+        }
+        if (b != null) {
+            sh.safeGetUniform("SqB0").set(b.cx, b.cz, b.nx, b.nz);
+            sh.safeGetUniform("SqB1").set(b.lineHalf(time), b.lineDepth(time), b.amp(time), 0.0f);
+        }
+    }
+
     private static void ensureTex() {
         if (stormTex == null) {
             stormTex = new DynamicTexture(N, N, true);
@@ -79,7 +124,7 @@ public final class VolClouds {
             float z = nextZ - HALF + (y + 0.5f) * texel;
             for (int x = 0; x < N; x++) {
                 float xs = nextX - HALF + (x + 0.5f) * texel;
-                int v = Mth.clamp((int) (Storms.intensity(xs, z, time) * 255.0f), 0, 255);
+                int v = Mth.clamp((int) (stormNoSquall(xs, z, time) * 255.0f), 0, 255);
                 img.setPixelRGBA(x, y, 0xFF000000 | v);
             }
         }
@@ -153,6 +198,7 @@ public final class VolClouds {
         sh.safeGetUniform("P1").set((float) wx, (float) wz, steps, day);
         sh.safeGetUniform("SunDir").set(sx, sy, 0.0f, 0.0f);
         sh.safeGetUniform("Tint").set(r, g, b, 1.0f);
+        uploadSqualls(sh, (float) (cam.x - wx), (float) (cam.z - wz), time);
         sh.safeGetUniform("P2").set(centerX, centerZ, HALF, !stormClear ? 1.0f : 0.0f);
         sh.setSampler("Depth", mc.getMainRenderTarget().getDepthTextureId());
         sh.setSampler("Storm", stormTex.getId());
