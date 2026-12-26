@@ -8,6 +8,11 @@ uniform vec4 CamPos;   // xyz: камера у світі
 uniform vec4 P0;       // x: низ шару, y: товщина, z: покриття 0..1, w: час (тіки)
 uniform vec4 P1;       // xy: зсув вітру, z: кількість кроків, w: день 0..1
 uniform vec4 P2;       // xy: центр карти гроз (простір хмар), z: півсторона, w: є грози
+uniform vec4 P3;       // x: скільки шквальних ліній (0..2)
+uniform vec4 SqA0;     // шквал 1: xy центр, zw напрямок руху (простір хмар)
+uniform vec4 SqA1;     // шквал 1: x півдовжина лінії, y глибина смуги, z сила
+uniform vec4 SqB0;
+uniform vec4 SqB1;
 uniform vec4 SunDir;   // xyz: напрямок на сонце
 uniform vec4 Tint;     // rgb: загальне затемнення (шторм, ніч)
 
@@ -53,7 +58,7 @@ float fbm2(vec2 p) {
     float s = 0.0;
     float a = 0.5;
     for (int i = 0; i < 3; i++) {
-        s += a * noise2(p);
+        s += a * noise2(p + 0.35 * float(i) * vec2(cos(P0.w * 0.0009 * float(i + 1)), sin(P0.w * 0.0011 * float(i + 1))));
         p = p * 2.03 + 11.1;
         a *= 0.5;
     }
@@ -93,12 +98,14 @@ float density(vec3 p, float cm, float s, bool full) {
     if (h <= 0.0 || h >= 1.0) return 0.0;
     float profile = smoothstep(0.0, 0.10, h) * (1.0 - smoothstep(0.35, 1.0, h));
     vec3 q = vec3(p.x - P1.x, p.y, p.z - P1.y) * 0.045;
+    float tt = P0.w;
     // "пухнасті" шари: 1-|2n-1| дає округлі горбки з гострими западинами
-    float n1 = 1.0 - abs(2.0 * noise3(q) - 1.0);
+    // "кипіння": кожен шар шуму повільно зсувається у свій бік, тож горбки наростають, тануть і змінюють форму
+    float n1 = 1.0 - abs(2.0 * noise3(q + vec3(0.0, tt * 0.00045, tt * 0.00020)) - 1.0);
     float det;
     if (full) {
-        float n2 = 1.0 - abs(2.0 * noise3(q * 2.3 + 5.0) - 1.0);
-        det = 0.55 * n1 + 0.30 * n2 + 0.15 * noise3(q * 5.1 + 9.0);
+        float n2 = 1.0 - abs(2.0 * noise3(q * 2.3 + 5.0 + vec3(tt * 0.00080, -tt * 0.00110, 0.0)) - 1.0);
+        det = 0.55 * n1 + 0.30 * n2 + 0.15 * noise3(q * 5.1 + 9.0 + vec3(-tt * 0.0016, tt * 0.0020, tt * 0.0012));
     } else {
         det = 0.75 * n1 + 0.25;
     }
@@ -106,20 +113,73 @@ float density(vec3 p, float cm, float s, bool full) {
     return clamp(d * 2.6, 0.0, 1.0);
 }
 
+// шквальна лінія. Координати: u уздовж лінії, v уздовж руху (+ це фронт), s = v / глибина.
+// Спереду низька "полиця" з шарами, за нею темна основа, далі висока башта й тонке ковадло позаду.
+float sqDensity(vec3 p, vec4 a0, vec4 a1, bool full, out float dark) {
+    dark = 0.0;
+    float lh = a1.x;
+    float w = a1.y;
+    vec2 d = p.xz - P1.xy - a0.xy;
+    float u = -d.x * a0.w + d.y * a0.z;
+    float v = d.x * a0.z + d.y * a0.w;
+    float tb = clamp(u / lh, -1.0, 1.0);
+    v -= 70.0 * (1.0 - tb * tb);
+    float s = v / w;
+    float mu = 1.0 - smoothstep(0.75 * lh, 1.1 * lh, abs(u));
+    float frontTaper = 1.0 - smoothstep(0.80, 1.05, s);
+    float rear = 1.0 - smoothstep(1.7, 2.6, -s);
+    float env = mu * frontTaper * rear * a1.z;
+    if (env <= 0.002) return 0.0;
+    float base = P0.x;
+    float y = p.y;
+    float nb = noise2(vec2(u, v) * 0.0045);
+    float yBot = base - 34.0 - 30.0 * smoothstep(0.15, 1.0, s) + 55.0 * (nb - 0.5);
+    if (full) yBot += 18.0 * (noise2(vec2(u, v) * 0.02 + 7.0) - 0.5);
+    float T = 22.0 + 130.0 * smoothstep(0.0, 1.0, (1.05 - s) / 0.8) + 420.0 * smoothstep(0.0, 1.0, (0.1 - s) / 1.3);
+    float h = (y - yBot) / T;
+    float dsh = 0.0;
+    if (h > 0.0 && h < 1.0) {
+        float prof = smoothstep(0.0, 0.28, h) * (1.0 - smoothstep(0.55, 1.0, h));
+        float det = 0.6;
+        if (full) {
+            float shelfW = smoothstep(0.0, 0.7, s);
+            vec3 qd = vec3(u * 0.034, y * 0.060, v * 0.050);
+            float a1n = 1.0 - abs(2.0 * noise3(qd + vec3(0.0, P0.w * 0.00045, P0.w * 0.0002)) - 1.0);
+            float a2n = 1.0 - abs(2.0 * noise3(qd * 2.3 + 5.0) - 1.0);
+            det = 0.62 * a1n + 0.38 * a2n;
+            float lay = 0.5 + 0.5 * sin(y * 0.16 + s * 5.0 + noise2(vec2(u * 0.004, v * 0.010) + y * 0.012) * 5.0);
+            det = det * (1.0 - 0.28 * shelfW) + lay * 0.28 * shelfW;
+        }
+        float dd = env * prof * 1.25 - (1.0 - det) * 0.60;
+        dsh = clamp(dd * 2.3, 0.0, 1.0);
+    }
+    // ковадло: тонкий шар високо позаду
+    float ha = (y - (base + 470.0)) / 45.0;
+    float ea = mu * smoothstep(-0.3, -0.9, s) * (1.0 - smoothstep(2.0, 3.2, -s)) * a1.z;
+    float an = 0.0;
+    if (ha > 0.0 && ha < 1.0 && ea > 0.002) {
+        an = clamp((1.0 - abs(ha * 2.0 - 1.0)) * ea * 1.6 - 0.35 * 0.4, 0.0, 1.0) * 0.9;
+    }
+    float res = max(dsh, an);
+    dark = clamp(0.25 + 0.65 * smoothstep(0.4, -0.2, s), 0.0, 1.0) * clamp(env * 1.2, 0.0, 1.0);
+    return res;
+}
+
 void main() {
     vec4 far4 = InvPV * vec4(ndc, 1.0, 1.0);
     vec3 dir = normalize(far4.xyz / far4.w);
     vec3 o = CamPos.xyz;
 
-    float y0 = P0.x;
-    float y1 = P0.x + P0.y;
+    bool hasSq = P3.x > 0.5;
+    float y0 = P0.x - (hasSq ? 100.0 : 0.0);
+    float y1 = P0.x + P0.y + (hasSq ? 560.0 : 0.0);
     if (abs(dir.y) < 0.0005) discard;
     float ta = (y0 - o.y) / dir.y;
     float tb = (y1 - o.y) / dir.y;
     float tn = max(min(ta, tb), 0.0);
     float tf = max(ta, tb);
     if (tf <= 0.0 || tn > 7000.0) discard;
-    tf = min(tf, tn + 2400.0);
+    tf = min(tf, tn + (hasSq ? 4200.0 : 2400.0));
 
     // не малюємо хмари за землею
     vec2 uv = ndc * 0.5 + 0.5;
@@ -131,7 +191,7 @@ void main() {
     }
     if (tn >= tf) discard;
 
-    float steps = P1.z;
+    float steps = hasSq ? min(P1.z * 1.5, 58.0) : P1.z;
     float dt = (tf - tn) / steps;
     // зернистість: інтерліваний шум градієнта + зсув у часі, далі її згладжує розмиття при виведенні на екран
     float jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))) + fract(P0.w * 0.618034));
@@ -139,34 +199,54 @@ void main() {
 
     float day = P1.w;
     vec3 sunCol = vec3(1.0, 0.95, 0.84) * (1.15 * day);
-    vec3 ambCol = vec3(0.80, 0.88, 1.0) * (0.22 + 0.78 * day);
+    vec3 ambCol = vec3(0.84, 0.90, 1.0) * (0.22 + 0.78 * day);
     vec3 sun = normalize(SunDir.xyz);
 
     float T = 1.0;
     vec3 col = vec3(0.0);
-    for (int i = 0; i < 40; i++) {
+    for (int i = 0; i < 60; i++) {
         if (float(i) >= steps) break;
         vec3 p = o + dir * t;
         float sS = storm(p.xz - P1.xy);
         float cm = cloudMask(p.xz - P1.xy, sS);
-        if (cm > 0.01) {
-            float dn = density(p, cm, sS, true);
-            if (dn > 0.01) {
-                // скільки хмари між точкою й сонцем (покриття й грозу беремо з поточної точки: вони змінюються повільно)
-                float l = density(p + sun * 10.0, cm, sS, false)
-                        + density(p + sun * 30.0, cm, sS, false);
-                float shadow = exp(-l * (1.25 + 0.9 * sS));
-                float powder = 1.0 - exp(-dn * 4.0);
-                float cosS = dot(dir, sun);
-                float silver = pow(max(cosS, 0.0), 8.0) * 0.6 * shadow;
-                float hf = clamp((p.y - P0.x) / (P0.y * (0.45 + 0.55 * cm) * (1.0 + 0.9 * sS)), 0.0, 1.0);
-                vec3 lit = ambCol * ((0.80 + 0.25 * (1.0 - dn)) * (0.62 + 0.38 * hf)) * (1.0 - 0.60 * sS)
-                         + sunCol * (shadow * (0.40 + 0.60 * powder) + silver) * (1.0 - 0.55 * sS);
-                float a = 1.0 - exp(-dn * dt * 0.05);
-                col += T * a * lit;
-                T *= 1.0 - a;
-                if (T < 0.03) break;
+        float dn = 0.0;
+        if (cm > 0.01) dn = density(p, cm, sS, true);
+        float dkSq = 0.0;
+        float dSq = 0.0;
+        if (hasSq) {
+            float dk1;
+            dSq = sqDensity(p, SqA0, SqA1, true, dk1);
+            dkSq = dk1;
+            if (P3.x > 1.5) {
+                float dk2;
+                float d2 = sqDensity(p, SqB0, SqB1, true, dk2);
+                if (d2 > dSq) { dSq = d2; dkSq = dk2; }
             }
+        }
+        float dTot = max(dn, dSq);
+        if (dTot > 0.01) {
+            // темрява: від грози з карти й від шквалу
+            sS = max(sS, dkSq * smoothstep(0.02, 0.25, dSq));
+            // скільки хмари між точкою й сонцем
+            float l = 0.0;
+            if (cm > 0.01) l = density(p + sun * 10.0, cm, sS, false) + density(p + sun * 30.0, cm, sS, false);
+            if (hasSq) {
+                float dd;
+                l += sqDensity(p + sun * 25.0, SqA0, SqA1, false, dd) + sqDensity(p + sun * 80.0, SqA0, SqA1, false, dd);
+                if (P3.x > 1.5) l += sqDensity(p + sun * 25.0, SqB0, SqB1, false, dd) + sqDensity(p + sun * 80.0, SqB0, SqB1, false, dd);
+            }
+            float shadow = 0.18 * (1.0 - sS) + (1.0 - 0.18 * (1.0 - sS)) * exp(-l * (1.05 + 0.9 * sS));
+            float powder = 1.0 - exp(-dTot * 4.0);
+            float cosS = dot(dir, sun);
+            float silver = pow(max(cosS, 0.0), 8.0) * 0.6 * shadow;
+            float hf = clamp((p.y - P0.x) / (P0.y * (0.45 + 0.55 * cm) * (1.0 + 0.9 * sS)), 0.0, 1.0);
+            if (dSq > dn) hf = clamp((p.y - (P0.x - 60.0)) / 400.0, 0.0, 1.0);
+            vec3 lit = ambCol * ((0.88 + 0.25 * (1.0 - dTot)) * (0.70 + 0.30 * hf)) * (1.0 - 0.62 * sS)
+                     + sunCol * (shadow * (0.40 + 0.60 * powder) + silver) * (1.0 - 0.55 * sS);
+            float a = 1.0 - exp(-dTot * dt * 0.05);
+            col += T * a * lit;
+            T *= 1.0 - a;
+            if (T < 0.03) break;
         }
         t += dt;
     }
