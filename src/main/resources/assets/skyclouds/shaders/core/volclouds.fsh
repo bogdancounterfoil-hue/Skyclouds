@@ -54,14 +54,15 @@ float noise3(vec3 p) {
     return mix(mix(mix(a, b, f.x), mix(c, d, f.x), f.y), mix(mix(e, g, f.x), mix(h, k, f.x), f.y), f.z);
 }
 
+// зсуви октав залежать лише від часу: рахуємо раз у main
+vec2 gE1;
+vec2 gE2;
 float fbm2(vec2 p) {
-    float s = 0.0;
-    float a = 0.5;
-    for (int i = 0; i < 3; i++) {
-        s += a * noise2(p + 0.35 * float(i) * vec2(cos(P0.w * 0.0009 * float(i + 1)), sin(P0.w * 0.0011 * float(i + 1))));
-        p = p * 2.03 + 11.1;
-        a *= 0.5;
-    }
+    float s = 0.5 * noise2(p);
+    p = p * 2.03 + 11.1;
+    s += 0.25 * noise2(p + gE1);
+    p = p * 2.03 + 11.1;
+    s += 0.125 * noise2(p + gE2);
     return s / 0.875;
 }
 
@@ -71,6 +72,7 @@ float stormTexel(vec2 uv) {
 }
 
 float storm(vec2 cxz) {
+    if (P2.w < 0.5) return 0.0;
     vec2 uv = (cxz - P2.xy) / (2.0 * P2.z) + 0.5;
     if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return 0.0;
     vec2 sz = vec2(textureSize(Storm, 0));
@@ -165,15 +167,60 @@ float sqDensity(vec3 p, vec4 a0, vec4 a1, bool full, out float dark) {
     return res;
 }
 
+// чи може промінь зачепити шквал (запас по краях, щоб не втратити тінь від нього)
+bool rayHitsSq(vec4 a0, vec4 a1, float t0, float t1, vec3 o, vec3 d) {
+    vec2 q0 = o.xz - P1.xy - a0.xy;
+    float uo = -q0.x * a0.w + q0.y * a0.z;
+    float vo = q0.x * a0.z + q0.y * a0.w;
+    float ud = -d.x * a0.w + d.z * a0.z;
+    float vd = d.x * a0.z + d.z * a0.w;
+    float lh = a1.x;
+    float w = a1.y;
+    float lo = t0;
+    float hi = t1;
+    float U = 1.1 * lh + 100.0;
+    float vlo = -3.3 * w - 100.0;
+    float vhi = 1.05 * w + 170.0;
+    if (abs(ud) < 1e-6) { if (abs(uo) > U) return false; }
+    else {
+        float ta = (-U - uo) / ud;
+        float tb = (U - uo) / ud;
+        lo = max(lo, min(ta, tb));
+        hi = min(hi, max(ta, tb));
+    }
+    if (abs(vd) < 1e-6) { if (vo < vlo || vo > vhi) return false; }
+    else {
+        float ta = (vlo - vo) / vd;
+        float tb = (vhi - vo) / vd;
+        lo = max(lo, min(ta, tb));
+        hi = min(hi, max(ta, tb));
+    }
+    return lo <= hi;
+}
+
 void main() {
     vec4 far4 = InvPV * vec4(ndc, 1.0, 1.0);
     vec3 dir = normalize(far4.xyz / far4.w);
     vec3 o = CamPos.xyz;
 
-    bool hasSq = P3.x > 0.5;
+    gE1 = 0.35 * vec2(cos(P0.w * 0.0009 * 2.0), sin(P0.w * 0.0011 * 2.0));
+    gE2 = 0.70 * vec2(cos(P0.w * 0.0009 * 3.0), sin(P0.w * 0.0011 * 3.0));
+
+    if (abs(dir.y) < 0.0005) discard;
+    // висока "шквальна" товща лише для променів, які справді проходять крізь шквал
+    bool hasSq = false;
+    if (P3.x > 0.5) {
+        float sa = ((P0.x - 100.0) - o.y) / dir.y;
+        float sb = ((P0.x + P0.y + 560.0) - o.y) / dir.y;
+        float sn = max(min(sa, sb), 0.0);
+        float sf = min(max(sa, sb), sn + 4200.0);
+        if (sf > 0.0 && sn < 7000.0) {
+            hasSq = rayHitsSq(SqA0, SqA1, sn, sf, o, dir);
+            if (!hasSq && P3.x > 1.5) hasSq = rayHitsSq(SqB0, SqB1, sn, sf, o, dir);
+        }
+    }
     float y0 = P0.x - (hasSq ? 100.0 : 0.0);
     float y1 = P0.x + P0.y + (hasSq ? 560.0 : 0.0);
-    if (abs(dir.y) < 0.0005) discard;
     float ta = (y0 - o.y) / dir.y;
     float tb = (y1 - o.y) / dir.y;
     float tn = max(min(ta, tb), 0.0);
