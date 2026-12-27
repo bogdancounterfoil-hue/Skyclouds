@@ -125,8 +125,11 @@ float sqDensity(vec3 p, vec4 a0, vec4 a1, bool full, out float dark) {
     float u = -d.x * a0.w + d.y * a0.z;
     float v = d.x * a0.z + d.y * a0.w;
     float tb = clamp(u / lh, -1.0, 1.0);
-    v -= 70.0 * (1.0 - tb * tb);
+    // дуга + довгі "горби" лінії (як виступи ехо на радарі) + рвані краї
+    float lobe = 85.0 * (noise2(vec2(u * 0.0035, 3.0)) - 0.5) + 40.0 * (noise2(vec2(u * 0.011, 9.0)) - 0.5);
+    v -= 70.0 * (1.0 - tb * tb) + lobe;
     float s = v / w;
+    s += 0.07 * (noise2(vec2(u, v) * 0.008 + 21.0) - 0.5);
     float mu = 1.0 - smoothstep(0.75 * lh, 1.1 * lh, abs(u));
     float frontTaper = 1.0 - smoothstep(0.80, 1.05, s);
     float rear = 1.0 - smoothstep(1.7, 2.6, -s);
@@ -137,7 +140,10 @@ float sqDensity(vec3 p, vec4 a0, vec4 a1, bool full, out float dark) {
     float nb = noise2(vec2(u, v) * 0.0045);
     float yBot = base - 34.0 - 30.0 * smoothstep(0.15, 1.0, s) + 55.0 * (nb - 0.5);
     if (full) yBot += 18.0 * (noise2(vec2(u, v) * 0.02 + 7.0) - 0.5);
-    float T = 22.0 + 130.0 * smoothstep(0.0, 1.0, (1.05 - s) / 0.8) + 420.0 * smoothstep(0.0, 1.0, (0.1 - s) / 1.3);
+    // найвища й найгустіша смуга одразу за фронтом (червоне на радарі), далі низька широка "зелена" частина
+    float core = smoothstep(0.45, 0.0, s) * (1.0 - smoothstep(-0.55, -1.2, s));
+    float strat = smoothstep(-0.3, -0.9, s);
+    float T = 22.0 + 130.0 * smoothstep(0.0, 1.0, (1.05 - s) / 0.8) + 400.0 * core + 120.0 * strat;
     float h = (y - yBot) / T;
     float dsh = 0.0;
     if (h > 0.0 && h < 1.0) {
@@ -163,7 +169,7 @@ float sqDensity(vec3 p, vec4 a0, vec4 a1, bool full, out float dark) {
         an = clamp((1.0 - abs(ha * 2.0 - 1.0)) * ea * 1.6 - 0.35 * 0.4, 0.0, 1.0) * 0.9;
     }
     float res = max(dsh, an);
-    dark = clamp(0.25 + 0.65 * smoothstep(0.4, -0.2, s), 0.0, 1.0) * clamp(env * 1.2, 0.0, 1.0);
+    dark = clamp(0.20 + 0.70 * smoothstep(-1.5, -0.2, s) * (1.0 - 0.55 * smoothstep(0.45, 1.0, s)), 0.0, 1.0) * clamp(env * 1.2, 0.0, 1.0);
     return res;
 }
 
@@ -239,6 +245,7 @@ void main() {
     if (tn >= tf) discard;
 
     float steps = hasSq ? min(P1.z * 1.5, 58.0) : P1.z;
+    steps = max(steps * (1.0 - 0.25 * smoothstep(1500.0, 4000.0, tn)), 12.0);
     float dt = (tf - tn) / steps;
     // зернистість: інтерліваний шум градієнта + зсув у часі, далі її згладжує розмиття при виведенні на екран
     float jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))) + fract(P0.w * 0.618034));
