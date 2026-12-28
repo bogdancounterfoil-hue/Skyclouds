@@ -146,6 +146,10 @@ final class RadarImage {
         float v = 0.0f;
         for (int i = 0; i < Storms.activeSize(); i++) {
             Storms.Cell c = Storms.active(i);
+            if (c.sq) {
+                v = Math.max(v, squallEcho(c, xs, zs, time));
+                continue;
+            }
             float r = c.rainAt(xs, zs, time);
             if (r > 0.004f) {
                 float n = noise(xs, zs, 70.0f, c.id) * 0.6f + noise(xs, zs, 26.0f, c.id + 7) * 0.4f;
@@ -180,6 +184,49 @@ final class RadarImage {
             if (n > 0.82f && v > 0.5f) v = Math.max(v, 0.78f + 0.2f * (n - 0.82f) / 0.18f);   // рідкі фіолетові плями граду
         }
         return v;
+    }
+
+    /**
+     * Шквальна лінія як на справжньому радарі: рваний фронт із довгими виступами, одразу за ним вузька смуга
+     * найсильнішого ехо (жовте, оранжеве, червоне), далі широкий слабкий хвіст (зелене), кінці лінії загнуті назад.
+     */
+    private static float squallEcho(Storms.Cell c, float xs, float zs, float time) {
+        if (c.stage < 2) return 0.0f;
+        float amp = c.amp(time);
+        if (amp <= 0.001f) return 0.0f;
+        float lh = c.lineHalf(time);
+        float w = c.lineDepth(time);
+        float dx = xs - c.cx;
+        float dz = zs - c.cz;
+        float lim = lh * 1.3f + w * 3.0f;
+        if (dx * dx + dz * dz >= lim * lim) return 0.0f;
+        c.lineCoords(xs, zs, time);
+        float u = c.sqU;
+        float t = u / lh;
+        float mu = 1.0f - Storms.smooth01((Math.abs(t) - 0.80f) / 0.30f);
+        if (mu <= 0.0f) return 0.0f;
+        // виступи фронту (великі й дрібні) і загнуті назад кінці
+        float lobe = (noise(u, 0.0f, 420.0f, c.id + 41) - 0.5f) * 0.36f * w
+                + (noise(u, 0.0f, 130.0f, c.id + 42) - 0.5f) * 0.14f * w;
+        float v = c.sqV - lobe + 0.40f * w * t * t;
+        v += (noise(xs, zs, 38.0f, c.id + 43) - 0.5f) * 0.05f * w;       // рвана кромка
+        if (v > 0.22f * w) return 0.0f;
+        // вузька тонка лінія "поштовху" перед фронтом
+        float fine = (float) Math.exp(-Math.pow((v - 0.15f * w) / (0.025f * w), 2.0)) * 0.07f;
+        float front = Storms.smooth01((0.10f * w - v) / (0.07f * w));
+        float core = (float) Math.exp(Math.min(0.0f, v) / (0.30f * w));
+        float strat = (float) Math.exp(Math.min(0.0f, v) / (1.1f * w))
+                * (1.0f - Storms.smooth01((-v - 1.4f * w) / (0.9f * w)));
+        float n = noise(xs, zs, 70.0f, c.id + 44) * 0.55f + noise(xs, zs, 24.0f, c.id + 45) * 0.45f;
+        float nl = noise(u, v, 260.0f, c.id + 46);                     // довгі язики сильнішого ехо назад
+        float core2 = core * (0.55f + 0.9f * nl);
+        float val = front * (0.15f * strat + 0.60f * core2) * (0.72f + 0.55f * n);
+        val += front * 0.10f * strat * (n - 0.35f);
+        float st = c.stage >= 3 ? 1.0f : 0.8f;
+        val = val * mu * Math.min(1.0f, amp * 1.2f) * st;
+        // слабкі дірки в хвості
+        if (strat > 0.2f && core < 0.25f && noise(xs, zs, 50.0f, c.id + 47) < 0.22f) val *= 0.35f;
+        return Math.max(Math.min(0.74f, val), fine * mu * amp);
     }
 
     private static float tailNoise(float xs, float zs) {
