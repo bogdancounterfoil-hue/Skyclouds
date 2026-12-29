@@ -80,11 +80,11 @@ public final class VolClouds {
         sh.safeGetUniform("P3").set((float) n, 0.0f, 0.0f, 0.0f);
         if (a != null) {
             sh.safeGetUniform("SqA0").set(a.cx, a.cz, a.nx, a.nz);
-            sh.safeGetUniform("SqA1").set(a.lineHalf(time), a.lineDepth(time), a.amp(time), 0.0f);
+            sh.safeGetUniform("SqA1").set(a.lineHalf(time), a.lineDepth(time), a.amp(time), a.grow(time) + (a.stage >= 2 ? 2.0f : 0.0f));
         }
         if (b != null) {
             sh.safeGetUniform("SqB0").set(b.cx, b.cz, b.nx, b.nz);
-            sh.safeGetUniform("SqB1").set(b.lineHalf(time), b.lineDepth(time), b.amp(time), 0.0f);
+            sh.safeGetUniform("SqB1").set(b.lineHalf(time), b.lineDepth(time), b.amp(time), b.grow(time) + (b.stage >= 2 ? 2.0f : 0.0f));
         }
     }
 
