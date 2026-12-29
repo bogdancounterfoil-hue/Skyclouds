@@ -329,7 +329,7 @@ vec4 cloudPass(vec3 dir, vec3 o) {
         float sS = storm(p.xz - P1.xy);
         float cm = cloudMask(p.xz - P1.xy, sS);
         float dn = 0.0;
-        if (cm > 0.01) dn = density(p, cm, sS, true);
+        if (cm > 0.03) dn = density(p, cm, sS, true);
         float dkSq = 0.0;
         float dSq = 0.0;
         if (hasSq) {
@@ -389,20 +389,18 @@ float fogAt(vec3 p, float tt, float camD, out float g) {
     if (g < 0.01) return 0.0;
     float top = P0.x - (P3.x > 0.5 ? 70.0 : 12.0);
     float topFade = 1.0 - smoothstep(top - 70.0, top, p.y);
-    float hh = max(p.y - 63.0, 0.0);
-    // поблизу серпанок лежить низько (над головою видно хмари), здалеку це суцільні стовпи від землі до хмар
-    float w = mix(0.12 + 0.88 * exp(-hh / 30.0), 1.0, smoothstep(120.0, 500.0, camD));
     vec2 c = p.xz - P1.xy;
-    float n = noise2(c * 0.010 + vec2(tt * 0.00035, tt * 0.00012)) * 0.6
-            + noise2(c * 0.030 + vec2(-tt * 0.0007, tt * 0.0004)) * 0.4;
+    // окремі стовпи (~40-60 блоків) з проміжками між ними, від землі до хмар
+    float col = noise2(c * 0.021 + vec2(tt * 0.0004, tt * 0.0001)) * 0.7 + noise2(c * 0.055 + vec2(-tt * 0.0006, 0.0)) * 0.3;
+    float colMask = smoothstep(0.30, 0.68, col);
     float strand = noise2(c * 0.045 + vec2(tt * 0.0008, 0.0));
-    return smoothstep(0.03, 0.55, g) * (0.55 + 0.80 * n) * (0.80 + 0.40 * strand) * w * topFade;
+    return smoothstep(0.03, 0.55, g) * (0.28 + 1.05 * colMask) * (0.80 + 0.40 * strand) * topFade;
 }
 
 vec4 fogPass(vec3 dir, vec3 o) {
-    if (P2.w < 0.5) return vec4(0.0, 0.0, 0.0, 1.0);
+    if (P3.y < 0.5) return vec4(0.0, 0.0, 0.0, 1.0);
     float yTop = P0.x - 12.0;
-    float yBot = 40.0;
+    float yBot = o.y - 64.0;   // від землі навколо гравця (земля обрізає промінь сама)
     float ta;
     float tb;
     if (abs(dir.y) < 0.0005) {
@@ -433,8 +431,8 @@ vec4 fogPass(vec3 dir, vec3 o) {
         float g;
         float d = fogAt(p, P0.w, tt2, g);
         if (d > 0.001) {
-            float a = 1.0 - exp(-d * len * 0.034);
-            vec3 lit = base * (1.0 - 0.45 * g);
+            float a = 1.0 - exp(-d * len * 0.055);
+            vec3 lit = base * (1.0 - 0.55 * min(g, 1.0));
             col += T * a * lit;
             T *= 1.0 - a;
             if (T < 0.02) break;
