@@ -125,7 +125,9 @@ public final class VolClouds {
             for (int x = 0; x < N; x++) {
                 float xs = nextX - HALF + (x + 0.5f) * texel;
                 int v = Mth.clamp((int) (stormNoSquall(xs, z, time) * 255.0f), 0, 255);
-                img.setPixelRGBA(x, y, 0xFF000000 | v);
+                // G: густина дощового серпанку (як у Storms.fogFactor), її малює шейдер замість стовпів дощу
+                int g = Mth.clamp((int) (Storms.fogFactor(xs, z, time) * 255.0f), 0, 255);
+                img.setPixelRGBA(x, y, 0xFF000000 | (g << 8) | v);
             }
         }
         row = end;

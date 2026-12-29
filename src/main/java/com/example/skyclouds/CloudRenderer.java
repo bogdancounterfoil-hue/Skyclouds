@@ -139,7 +139,10 @@ public final class CloudRenderer {
             float snowI = Storms.rainIntensity(camXs, camZs, time);
             rainFog = Math.max(rainFog, Storms.smooth01((snowI - 0.25f) / 0.5f) * Storms.smooth01((bsp - 0.10f) / 0.20f));
         }
-        StormFog.update(Math.min(1.0f, Math.max(rainFog * 2.2f, Storms.torFog)), Storms.torBrown,
+        // коли дощовий серпанок малює шейдер хмар, звичайний туман від зливи вимкнено (хуртовину лишаємо)
+        boolean snowNow = cam.y < height && Seasons.snowing(Seasons.gameTime);
+        float rainFogUse = (VolClouds.ready() && !snowNow) ? 0.0f : rainFog * 2.2f;
+        StormFog.update(Math.min(1.0f, Math.max(rainFogUse, Storms.torFog)), Storms.torBrown,
                 cam.y < height ? Storms.torInside : 0.0f);
 
         if (!NEAR.has && !FAR.has && !HorizonRenderer.has() && Storms.activeSize() == 0) return;
@@ -208,7 +211,7 @@ public final class CloudRenderer {
         }
         RenderSystem.depthMask(true);
 
-        if (CloudConfig.RAIN_SHAFTS.get()) {
+        if (CloudConfig.RAIN_SHAFTS.get() && !vol) {
             RenderSystem.setShaderColor(r2, g2, b2, 1.0f);
             RainShafts.render(cam, partial, time, height, level.getSeaLevel() - 20, modelView, projection);
         }
