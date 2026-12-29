@@ -3,7 +3,10 @@ package com.example.skyclouds;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvent;
-import net.minecraft.world.item.CreativeModeTabs;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.item.CreativeModeTab;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockBehaviour;
@@ -22,6 +25,9 @@ public final class ModBlocks {
     public static final DeferredRegister.Items ITEMS = DeferredRegister.createItems(SkyCloudsMod.MOD_ID);
     public static final DeferredRegister<BlockEntityType<?>> BLOCK_ENTITIES =
             DeferredRegister.create(BuiltInRegistries.BLOCK_ENTITY_TYPE, SkyCloudsMod.MOD_ID);
+
+    public static final DeferredRegister<CreativeModeTab> TABS =
+            DeferredRegister.create(Registries.CREATIVE_MODE_TAB, SkyCloudsMod.MOD_ID);
 
     public static final DeferredRegister<SoundEvent> SOUNDS =
             DeferredRegister.create(BuiltInRegistries.SOUND_EVENT, SkyCloudsMod.MOD_ID);
@@ -75,25 +81,27 @@ public final class ModBlocks {
     public static final Supplier<BlockEntityType<SirenBlockEntity>> SIREN_BE = BLOCK_ENTITIES.register(
             "siren", () -> BlockEntityType.Builder.of(SirenBlockEntity::new, SIREN.get()).build(null));
 
+    /** Окрема вкладка "Vortex" у творчому інвентарі: усі предмети мода в одному місці, іконка анемометр. */
+    public static final Supplier<CreativeModeTab> VORTEX_TAB = TABS.register("vortex",
+            () -> CreativeModeTab.builder()
+                    .title(Component.translatable("itemGroup.skyclouds.vortex"))
+                    .icon(() -> new ItemStack(ANEMOMETER.get()))
+                    .displayItems((params, out) -> {
+                        out.accept(ANEMOMETER.get());
+                        out.accept(DETECTOR.get());
+                        out.accept(SIREN.get());
+                        out.accept(FORECAST.get());
+                        out.accept(RADAR.get());
+                        out.accept(CONDITIONER.get());
+                        out.accept(CALENDAR.get());
+                    })
+                    .build());
+
     public static void register(IEventBus bus) {
         BLOCKS.register(bus);
         ITEMS.register(bus);
         BLOCK_ENTITIES.register(bus);
         SOUNDS.register(bus);
-        bus.addListener(ModBlocks::addCreative);
-    }
-
-    private static void addCreative(BuildCreativeModeTabContentsEvent e) {
-        if (e.getTabKey() == CreativeModeTabs.FUNCTIONAL_BLOCKS) {
-            e.accept(ANEMOMETER.get());
-            e.accept(DETECTOR.get());
-            e.accept(SIREN.get());
-            e.accept(FORECAST.get());
-            e.accept(RADAR.get());
-            e.accept(CONDITIONER.get());
-        }
-        if (e.getTabKey() == CreativeModeTabs.TOOLS_AND_UTILITIES) {
-            e.accept(CALENDAR.get());
-        }
+        TABS.register(bus);
     }
 }
