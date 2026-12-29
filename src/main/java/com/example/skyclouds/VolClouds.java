@@ -42,6 +42,8 @@ public final class VolClouds {
     private static int row = N;           // N: збірка не йде
     private static long lastBuild = Long.MIN_VALUE;
     private static boolean stormClear = true;
+    private static int buildMaxG = 0;
+    private static boolean fogAny = false;   // чи є в карті хоч де-небудь дощовий серпанок (інакше шейдер його взагалі не рахує)
 
     /** Інтенсивність гроз для карти: шквали сюди не входять, їх малює шейдер окремо. */
     private static float stormNoSquall(float xs, float zs, float time) {
@@ -77,7 +79,8 @@ public final class VolClouds {
             }
         }
         int n = (a != null ? 1 : 0) + (b != null ? 1 : 0);
-        sh.safeGetUniform("P3").set((float) n, 0.0f, 0.0f, 0.0f);
+        boolean sqRain = (a != null && a.stage >= 2) || (b != null && b.stage >= 2);
+        sh.safeGetUniform("P3").set((float) n, (fogAny || sqRain) ? 1.0f : 0.0f, 0.0f, 0.0f);
         if (a != null) {
             sh.safeGetUniform("SqA0").set(a.cx, a.cz, a.nx, a.nz);
             sh.safeGetUniform("SqA1").set(a.lineHalf(time), a.lineDepth(time), a.amp(time), a.grow(time) + (a.stage >= 2 ? 2.0f : 0.0f));
@@ -101,6 +104,7 @@ public final class VolClouds {
         if (img == null) return;
         if (Storms.activeSize() == 0) {
             row = N;
+            fogAny = false;
             if (!stormClear) {
                 for (int y = 0; y < N; y++) for (int x = 0; x < N; x++) img.setPixelRGBA(x, y, 0xFF000000);
                 stormTex.upload();
@@ -116,6 +120,7 @@ public final class VolClouds {
             nextX = cx;
             nextZ = cz;
             row = 0;
+            buildMaxG = 0;
             lastBuild = gameTime;
         }
         float texel = 2.0f * HALF / N;
@@ -127,6 +132,7 @@ public final class VolClouds {
                 int v = Mth.clamp((int) (stormNoSquall(xs, z, time) * 255.0f), 0, 255);
                 // G: густина дощового серпанку (як у Storms.fogFactor), її малює шейдер замість стовпів дощу
                 int g = Mth.clamp((int) (Storms.fogFactor(xs, z, time) * 255.0f), 0, 255);
+                if (g > buildMaxG) buildMaxG = g;
                 img.setPixelRGBA(x, y, 0xFF000000 | (g << 8) | v);
             }
         }
@@ -134,6 +140,7 @@ public final class VolClouds {
         if (row >= N) {
             centerX = nextX;
             centerZ = nextZ;
+            fogAny = buildMaxG > 6;
             stormTex.upload();
             stormClear = false;
         }

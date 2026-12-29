@@ -71,18 +71,20 @@ final class RainRenderer {
         playSound(level, cam, windX, windZ, time, base, gameTime, heavy);
         if (!cacheAny || ccount == 0 || StormFog.inside() > 0.5f) return;
         final boolean snow = Seasons.snowing(gameTime);
-        float len = snow ? 0.14f + 0.10f * heavy : (LEN + 1.4f * heavy) * (1.0f + 0.5f * Storms.smooth01(heavy + (float) Math.sqrt(Wind.localX() * Wind.localX() + Wind.localZ() * Wind.localZ()) * 6.0f));
+        // сніг у сильний вітер: швидкий, майже горизонтальний, зі смугами (метіль), а не спокійні пластівці
+        final float ws = Storms.smooth01((float) Math.sqrt((Wind.localX() * Wind.localX() + Wind.localZ() * Wind.localZ()) * (1.0 + 0.8 * heavy) * (1.0 + 0.8 * heavy)) * 7.0f);
+        float len = snow ? 0.14f + 0.10f * heavy + 1.1f * ws : (LEN + 1.4f * heavy) * (1.0f + 0.5f * Storms.smooth01(heavy + (float) Math.sqrt(Wind.localX() * Wind.localX() + Wind.localZ() * Wind.localZ()) * 6.0f));
         // вітер нахиляє краплі: тангенс кута від вертикалі росте з силою вітру (разом з вітром торнадо)
         double wxs = Wind.localX() * (1.0 + 0.8 * heavy);
         double wzs = Wind.localZ() * (1.0 + 0.8 * heavy);
         double wsp = Math.sqrt(wxs * wxs + wzs * wzs);
         // у сильний вітер і зливу краплі летять набагато швидше (до ~3 разів); фаза накопичується, тож стрибків немає
-        final float fallSpeed = snow ? 0.20f : SPEED * (1.0f + 1.3f * Storms.smooth01((float) wsp * 7.0f) + 0.7f * heavy);
+        final float fallSpeed = snow ? 0.20f * (1.0f + 3.2f * ws + 0.8f * heavy) : SPEED * (1.0f + 1.3f * Storms.smooth01((float) wsp * 7.0f) + 0.7f * heavy);
         float dtF = time - lastFallTime;
         lastFallTime = time;
         if (dtF < 0.0f || dtF > 10.0f) dtF = 0.0f;
         fallAcc += dtF * fallSpeed;
-        float tilt = (float) Math.min(1.3, wsp * 9.0 + 0.35 * heavy * Math.min(1.0, wsp * 20.0)); // 1.3 ~ 52 градуси: довгі пласкі смуги ніби розмазані
+        float tilt = snow ? (float) Math.min(2.2, wsp * 24.0 + 0.6 * heavy) : (float) Math.min(1.3, wsp * 9.0 + 0.35 * heavy * Math.min(1.0, wsp * 20.0)); // 1.3 ~ 52 градуси: довгі пласкі смуги ніби розмазані
         float dirX = wsp > 1.0e-6 ? (float) (wxs / wsp) : 0.0f;
         float dirZ = wsp > 1.0e-6 ? (float) (wzs / wsp) : 0.0f;
         float slantX = -dirX * tilt * len;
@@ -101,7 +103,7 @@ final class RainRenderer {
             float yBottom = CGR[i];
             float phase = rep == 0 ? CPH[i] : (CPH[i] + 0.5f) % 1.0f;
             // сніг падає з самої хмари (до ~110 блоків), дощ із нижчої зони
-            float FALL_H = snow ? Math.min(110.0f, Math.max(RainRenderer.FALL_H, cloudBase - yBottom - 3.0f)) : RainRenderer.FALL_H;
+            float FALL_H = snow ? Math.min(110.0f, Math.max(RainRenderer.FALL_H, cloudBase - yBottom - 3.0f)) * (1.0f - 0.55f * ws) : RainRenderer.FALL_H;
             float f = (float) ((phase * FALL_H + fallAcc) % FALL_H);
             float y0 = yBottom + FALL_H - f - len;
             if (y0 < yBottom) y0 = yBottom;
@@ -110,8 +112,8 @@ final class RainRenderer {
             float dz = CPZ[i] - dirZ * tilt * hAbove - camZ;
             if (snow) {
                 // пластівці колихаються: кружляють у повітрі, а не падають прямо
-                dx += (float) Math.sin(time * 0.045f + phase * 40.0f) * 0.9f;
-                dz += (float) Math.cos(time * 0.037f + phase * 53.0f) * 0.9f;
+                dx += (float) Math.sin(time * 0.045f + phase * 40.0f) * 0.9f * (1.0f - ws);
+                dz += (float) Math.cos(time * 0.037f + phase * 53.0f) * 0.9f * (1.0f - ws);
             }
             float dist2 = dx * dx + dz * dz;
             if (dist2 > r2max || dist2 < 1.0f) continue;
