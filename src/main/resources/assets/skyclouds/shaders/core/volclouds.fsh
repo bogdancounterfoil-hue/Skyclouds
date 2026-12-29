@@ -139,19 +139,22 @@ float sqDensity(vec3 p, vec4 a0, vec4 a1, bool full, out float dark) {
     float s = v / w;
     s += 0.07 * (noise2(vec2(u, v) * 0.008 + 21.0) - 0.5);
     float mu = 1.0 - smoothstep(0.75 * lh, 1.1 * lh, abs(u));
-    float frontTaper = 1.0 - smoothstep(0.80, 1.05, s);
+    // "кепка": верхні шари висунуті вперед над низькою полицею
+    float yr = clamp((p.y - P0.x) / 420.0, 0.0, 1.0);
+    float fl = 1.05 + 0.55 * yr;
+    float frontTaper = 1.0 - smoothstep(fl - 0.25, fl, s);
     float rear = 1.0 - smoothstep(1.7, 2.6, -s);
     float env = mu * frontTaper * rear * a1.z;
     if (env <= 0.002) return 0.0;
     float base = P0.x;
     float y = p.y;
     float nb = noise2(vec2(u, v) * 0.0045);
-    float yBot = base - 34.0 - 30.0 * smoothstep(0.15, 1.0, s) + 55.0 * (nb - 0.5);
+    float yBot = base - 34.0 - 30.0 * smoothstep(0.15, 1.0, s) + 55.0 * (nb - 0.5) + 150.0 * smoothstep(0.95, 1.45, s);
     if (full) yBot += 18.0 * (noise2(vec2(u, v) * 0.02 + 7.0) - 0.5);
     // найвища й найгустіша смуга одразу за фронтом (червоне на радарі), далі низька широка "зелена" частина
-    float core = smoothstep(0.45, 0.0, s) * (1.0 - smoothstep(-0.55, -1.2, s));
+    float core = smoothstep(1.55, 0.60, s) * (1.0 - smoothstep(-0.55, -1.2, s));
     float strat = smoothstep(-0.3, -0.9, s);
-    float T = 22.0 + 130.0 * smoothstep(0.0, 1.0, (1.05 - s) / 0.8) + 400.0 * core + 120.0 * strat;
+    float T = 22.0 + 130.0 * smoothstep(0.0, 1.0, (1.05 - s) / 0.8) + 380.0 * core + 120.0 * strat;
     float h = (y - yBot) / T;
     float dsh = 0.0;
     if (h > 0.0 && h < 1.0) {
@@ -194,7 +197,7 @@ bool rayHitsSq(vec4 a0, vec4 a1, float t0, float t1, vec3 o, vec3 d) {
     float hi = t1;
     float U = 1.1 * lh + 100.0;
     float vlo = -3.3 * w - 100.0;
-    float vhi = 1.05 * w + 170.0;
+    float vhi = 1.60 * w + 170.0;
     if (abs(ud) < 1e-6) { if (abs(uo) > U) return false; }
     else {
         float ta = (-U - uo) / ud;
@@ -244,7 +247,7 @@ vec4 cloudPass(vec3 dir, vec3 o) {
     tf = min(tf, gTerr);
     if (tn >= tf) return vec4(0.0);
 
-    float steps = hasSq ? min(P1.z * 1.5, 58.0) : P1.z;
+    float steps = hasSq ? min(P1.z * 1.25, 44.0) : P1.z;
     steps = max(steps * (1.0 - 0.25 * smoothstep(1500.0, 4000.0, tn)), 12.0);
     float dt = (tf - tn) / steps;
     // зернистість: інтерліваний шум градієнта + зсув у часі, далі її згладжує розмиття при виведенні на екран
@@ -286,17 +289,20 @@ vec4 cloudPass(vec3 dir, vec3 o) {
             if (cm > 0.01) l = density(p + sun * 10.0, cm, sS, false) + density(p + sun * 30.0, cm, sS, false);
             if (hasSq) {
                 float dd;
-                l += sqDensity(p + sun * 25.0, SqA0, SqA1, false, dd) + sqDensity(p + sun * 80.0, SqA0, SqA1, false, dd);
-                if (P3.x > 1.5) l += sqDensity(p + sun * 25.0, SqB0, SqB1, false, dd) + sqDensity(p + sun * 80.0, SqB0, SqB1, false, dd);
+                l += 2.0 * sqDensity(p + sun * 45.0, SqA0, SqA1, false, dd);
+                if (P3.x > 1.5) l += 2.0 * sqDensity(p + sun * 45.0, SqB0, SqB1, false, dd);
             }
-            float shadow = 0.18 * (1.0 - sS) + (1.0 - 0.18 * (1.0 - sS)) * exp(-l * (1.05 + 0.9 * sS));
+            // темрява наростає плавно: від білого через світло-сіре до темно-сірого
+            float sdk = max(pow(clamp(sS, 0.0, 1.0), 1.35) * 0.85, dkSq * smoothstep(0.02, 0.25, dSq));
+            float shadow = 0.18 * (1.0 - sdk) + (1.0 - 0.18 * (1.0 - sdk)) * exp(-l * (1.05 + 0.9 * sdk));
             float powder = 1.0 - exp(-dTot * 4.0);
             float cosS = dot(dir, sun);
             float silver = pow(max(cosS, 0.0), 8.0) * 0.6 * shadow;
             float hf = clamp((p.y - P0.x) / (P0.y * (0.45 + 0.55 * cm) * (1.0 + 0.9 * sS)), 0.0, 1.0);
             if (dSq > dn) hf = clamp((p.y - (P0.x - 60.0)) / 400.0, 0.0, 1.0);
-            vec3 lit = ambCol * ((0.88 + 0.25 * (1.0 - dTot)) * (0.70 + 0.30 * hf)) * (1.0 - 0.80 * sS)
-                     + sunCol * (shadow * (0.40 + 0.60 * powder) + silver) * (1.0 - 0.80 * sS);
+            vec3 lit = ambCol * ((0.88 + 0.25 * (1.0 - dTot)) * (0.70 + 0.30 * hf)) * (1.0 - 0.80 * sdk)
+                     + sunCol * (shadow * (0.40 + 0.60 * powder) + silver) * (1.0 - 0.80 * sdk);
+            lit = vec3(1.0) - exp(-lit * 1.5);   // м'яке плече: біле не вигорає, градієнт видно
             float a = 1.0 - exp(-dTot * dt * 0.05);
             col += T * a * lit;
             T *= 1.0 - a;
@@ -312,17 +318,19 @@ vec4 cloudPass(vec3 dir, vec3 o) {
 }
 
 // дощовий серпанок: об'єм від землі до низу хмар, видно здалеку, всередині оточує. Хмари над головою крізь нього видно.
-float fogAt(vec3 p, float tt) {
-    float g = stormMap(p.xz - P1.xy).y;
+float fogAt(vec3 p, float tt, float camD, out float g) {
+    g = stormMap(p.xz - P1.xy).y;
     if (g < 0.01) return 0.0;
     float top = P0.x - 12.0;
     float topFade = 1.0 - smoothstep(top - 70.0, top, p.y);
     float hh = max(p.y - 63.0, 0.0);
-    float w = 0.12 + 0.88 * exp(-hh / 30.0);
+    // поблизу серпанок лежить низько (над головою видно хмари), здалеку це суцільні стовпи від землі до хмар
+    float w = mix(0.12 + 0.88 * exp(-hh / 30.0), 1.0, smoothstep(120.0, 500.0, camD));
     vec2 c = p.xz - P1.xy;
     float n = noise2(c * 0.010 + vec2(tt * 0.00035, tt * 0.00012)) * 0.6
             + noise2(c * 0.030 + vec2(-tt * 0.0007, tt * 0.0004)) * 0.4;
-    return smoothstep(0.03, 0.55, g) * (0.60 + 0.90 * n) * w * topFade;
+    float strand = noise2(c * 0.045 + vec2(tt * 0.0008, 0.0));
+    return smoothstep(0.03, 0.55, g) * (0.55 + 0.80 * n) * (0.80 + 0.40 * strand) * w * topFade;
 }
 
 vec4 fogPass(vec3 dir, vec3 o) {
@@ -343,7 +351,7 @@ vec4 fogPass(vec3 dir, vec3 o) {
     }
     tb = min(min(tb, gTerr), 5000.0);
     if (tb <= ta) return vec4(0.0, 0.0, 0.0, 1.0);
-    const int N = 22;
+    const int N = 16;
     float jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))) + fract(P0.w * 0.7548));
     float day = P1.w;
     vec3 base = vec3(0.50, 0.54, 0.60) * (0.20 + 0.80 * day);
@@ -356,10 +364,10 @@ vec4 fogPass(vec3 dir, vec3 o) {
         float tt2 = ta + (tb - ta) * u * u;
         float len = (tb - ta) * 2.0 * u / float(N);
         vec3 p = o + dir * tt2;
-        float d = fogAt(p, P0.w);
+        float g;
+        float d = fogAt(p, P0.w, tt2, g);
         if (d > 0.001) {
             float a = 1.0 - exp(-d * len * 0.034);
-            float g = stormMap(p.xz - P1.xy).y;
             vec3 lit = base * (1.0 - 0.45 * g);
             col += T * a * lit;
             T *= 1.0 - a;
