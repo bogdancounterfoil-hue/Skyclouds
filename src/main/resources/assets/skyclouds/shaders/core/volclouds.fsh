@@ -67,28 +67,34 @@ float fbm2(vec2 p) {
 }
 
 // білінійна вибірка вручну: на деяких драйверах фільтр текстури не діє, і виходять квадрати
-float stormTexel(vec2 uv) {
-    return texture(Storm, uv).r;
+vec2 stormTexel(vec2 uv) {
+    return texture(Storm, uv).rg;
 }
 
-float storm(vec2 cxz) {
-    if (P2.w < 0.5) return 0.0;
+// R: інтенсивність грози, G: густина дощового серпанку
+vec2 stormMap(vec2 cxz) {
+    if (P2.w < 0.5) return vec2(0.0);
     vec2 uv = (cxz - P2.xy) / (2.0 * P2.z) + 0.5;
-    if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return 0.0;
+    if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return vec2(0.0);
     vec2 sz = vec2(textureSize(Storm, 0));
     vec2 t = uv * sz - 0.5;
     vec2 f = fract(t);
     vec2 b = (floor(t) + 0.5) / sz;
     vec2 o = 1.0 / sz;
-    float v = mix(mix(stormTexel(b), stormTexel(b + vec2(o.x, 0.0)), f.x),
-                  mix(stormTexel(b + vec2(0.0, o.y)), stormTexel(b + o), f.x), f.y);
-    return smoothstep(0.0, 1.0, v) * P2.w;
+    vec2 v = mix(mix(stormTexel(b), stormTexel(b + vec2(o.x, 0.0)), f.x),
+                 mix(stormTexel(b + vec2(0.0, o.y)), stormTexel(b + o), f.x), f.y);
+    return v;
+}
+
+float storm(vec2 cxz) {
+    if (P2.w < 0.5) return 0.0;
+    return smoothstep(0.0, 1.0, stormMap(cxz).x);
 }
 
 float cloudMask(vec2 xz, float sv) {
-    float m = fbm2(xz * 0.0016 + vec2(P0.w * 0.00002, 0.0));
+    float m = fbm2(xz * 0.0013 + vec2(P0.w * 0.00002, 0.0));
     float lo = 1.0 - P0.z - 0.10;
-    float cm = smoothstep(lo, lo + 0.30, m);
+    float cm = smoothstep(lo, lo + 0.42, m);
     // під грозою хмара є завжди, навіть якщо звичайного покриття там нема
     return max(cm, smoothstep(0.02, 0.30, sv));
 }
@@ -99,20 +105,22 @@ float density(vec3 p, float cm, float s, bool full) {
     float h = (p.y - P0.x) / th;
     if (h <= 0.0 || h >= 1.0) return 0.0;
     float profile = smoothstep(0.0, 0.10, h) * (1.0 - smoothstep(0.35, 1.0, h));
-    vec3 q = vec3(p.x - P1.x, p.y, p.z - P1.y) * 0.045;
+    vec3 q = vec3(p.x - P1.x, p.y, p.z - P1.y) * 0.036;
     float tt = P0.w;
     // "пухнасті" шари: 1-|2n-1| дає округлі горбки з гострими западинами
     // "кипіння": кожен шар шуму повільно зсувається у свій бік, тож горбки наростають, тануть і змінюють форму
-    float n1 = 1.0 - abs(2.0 * noise3(q + vec3(0.0, tt * 0.00045, tt * 0.00020)) - 1.0);
+    float x1 = 2.0 * noise3(q + vec3(0.0, tt * 0.00045, tt * 0.00020)) - 1.0;
+    float n1 = mix(1.0 - abs(x1), 1.0 - x1 * x1, 0.6);   // округлі горби, м'які западини
     float det;
     if (full) {
-        float n2 = 1.0 - abs(2.0 * noise3(q * 2.3 + 5.0 + vec3(tt * 0.00080, -tt * 0.00110, 0.0)) - 1.0);
-        det = 0.55 * n1 + 0.30 * n2 + 0.15 * noise3(q * 5.1 + 9.0 + vec3(-tt * 0.0016, tt * 0.0020, tt * 0.0012));
+        float x2 = 2.0 * noise3(q * 2.3 + 5.0 + vec3(tt * 0.00080, -tt * 0.00110, 0.0)) - 1.0;
+        float n2 = mix(1.0 - abs(x2), 1.0 - x2 * x2, 0.6);
+        det = 0.64 * n1 + 0.27 * n2 + 0.09 * noise3(q * 4.2 + 9.0 + vec3(-tt * 0.0016, tt * 0.0020, tt * 0.0012));
     } else {
         det = 0.75 * n1 + 0.25;
     }
-    float d = cm * profile * (1.35 + 0.6 * s) - (1.0 - det) * (0.55 - 0.25 * s);
-    return clamp(d * 2.6, 0.0, 1.0);
+    float d = cm * profile * (1.30 + 0.6 * s) - (1.0 - det) * (0.42 - 0.20 * s);
+    return clamp(d * 2.0, 0.0, 1.0);
 }
 
 // шквальна лінія. Координати: u уздовж лінії, v уздовж руху (+ це фронт), s = v / глибина.
@@ -169,7 +177,7 @@ float sqDensity(vec3 p, vec4 a0, vec4 a1, bool full, out float dark) {
         an = clamp((1.0 - abs(ha * 2.0 - 1.0)) * ea * 1.6 - 0.35 * 0.4, 0.0, 1.0) * 0.9;
     }
     float res = max(dsh, an);
-    dark = clamp(0.20 + 0.70 * smoothstep(-1.5, -0.2, s) * (1.0 - 0.55 * smoothstep(0.45, 1.0, s)), 0.0, 1.0) * clamp(env * 1.2, 0.0, 1.0);
+    dark = clamp(0.40 + 0.60 * smoothstep(-1.5, -0.2, s) * (1.0 - 0.55 * smoothstep(0.45, 1.0, s)), 0.0, 1.0) * clamp(env * 1.2, 0.0, 1.0);
     return res;
 }
 
@@ -204,15 +212,13 @@ bool rayHitsSq(vec4 a0, vec4 a1, float t0, float t1, vec3 o, vec3 d) {
     return lo <= hi;
 }
 
-void main() {
-    vec4 far4 = InvPV * vec4(ndc, 1.0, 1.0);
-    vec3 dir = normalize(far4.xyz / far4.w);
-    vec3 o = CamPos.xyz;
+float gTerr = 1.0e9;   // відстань до землі вздовж променя
 
+vec4 cloudPass(vec3 dir, vec3 o) {
     gE1 = 0.35 * vec2(cos(P0.w * 0.0009 * 2.0), sin(P0.w * 0.0011 * 2.0));
     gE2 = 0.70 * vec2(cos(P0.w * 0.0009 * 3.0), sin(P0.w * 0.0011 * 3.0));
 
-    if (abs(dir.y) < 0.0005) discard;
+    if (abs(dir.y) < 0.0005) return vec4(0.0);
     // висока "шквальна" товща лише для променів, які справді проходять крізь шквал
     bool hasSq = false;
     if (P3.x > 0.5) {
@@ -231,18 +237,12 @@ void main() {
     float tb = (y1 - o.y) / dir.y;
     float tn = max(min(ta, tb), 0.0);
     float tf = max(ta, tb);
-    if (tf <= 0.0 || tn > 7000.0) discard;
+    if (tf <= 0.0 || tn > 7000.0) return vec4(0.0);
     tf = min(tf, tn + (hasSq ? 4200.0 : 2400.0));
 
     // не малюємо хмари за землею
-    vec2 uv = ndc * 0.5 + 0.5;
-    float dz = texture(Depth, uv).r;
-    if (dz < 1.0) {
-        vec4 wp = InvPV * vec4(ndc, dz * 2.0 - 1.0, 1.0);
-        float terr = length(wp.xyz / wp.w);
-        tf = min(tf, terr);
-    }
-    if (tn >= tf) discard;
+    tf = min(tf, gTerr);
+    if (tn >= tf) return vec4(0.0);
 
     float steps = hasSq ? min(P1.z * 1.5, 58.0) : P1.z;
     steps = max(steps * (1.0 - 0.25 * smoothstep(1500.0, 4000.0, tn)), 12.0);
@@ -295,8 +295,8 @@ void main() {
             float silver = pow(max(cosS, 0.0), 8.0) * 0.6 * shadow;
             float hf = clamp((p.y - P0.x) / (P0.y * (0.45 + 0.55 * cm) * (1.0 + 0.9 * sS)), 0.0, 1.0);
             if (dSq > dn) hf = clamp((p.y - (P0.x - 60.0)) / 400.0, 0.0, 1.0);
-            vec3 lit = ambCol * ((0.88 + 0.25 * (1.0 - dTot)) * (0.70 + 0.30 * hf)) * (1.0 - 0.62 * sS)
-                     + sunCol * (shadow * (0.40 + 0.60 * powder) + silver) * (1.0 - 0.55 * sS);
+            vec3 lit = ambCol * ((0.88 + 0.25 * (1.0 - dTot)) * (0.70 + 0.30 * hf)) * (1.0 - 0.80 * sS)
+                     + sunCol * (shadow * (0.40 + 0.60 * powder) + silver) * (1.0 - 0.80 * sS);
             float a = 1.0 - exp(-dTot * dt * 0.05);
             col += T * a * lit;
             T *= 1.0 - a;
@@ -308,5 +308,81 @@ void main() {
     // далекі хмари тонуть у серпанку
     float fade = 1.0 - smoothstep(3500.0, 7000.0, tn);
     float alpha = (1.0 - T) * fade;
-    fragColor = vec4(col * Tint.rgb * fade, alpha);
+    return vec4(col * Tint.rgb * fade, alpha);
+}
+
+// дощовий серпанок: об'єм від землі до низу хмар, видно здалеку, всередині оточує. Хмари над головою крізь нього видно.
+float fogAt(vec3 p, float tt) {
+    float g = stormMap(p.xz - P1.xy).y;
+    if (g < 0.01) return 0.0;
+    float top = P0.x - 12.0;
+    float topFade = 1.0 - smoothstep(top - 70.0, top, p.y);
+    float hh = max(p.y - 63.0, 0.0);
+    float w = 0.12 + 0.88 * exp(-hh / 30.0);
+    vec2 c = p.xz - P1.xy;
+    float n = noise2(c * 0.010 + vec2(tt * 0.00035, tt * 0.00012)) * 0.6
+            + noise2(c * 0.030 + vec2(-tt * 0.0007, tt * 0.0004)) * 0.4;
+    return smoothstep(0.03, 0.55, g) * (0.60 + 0.90 * n) * w * topFade;
+}
+
+vec4 fogPass(vec3 dir, vec3 o) {
+    if (P2.w < 0.5) return vec4(0.0, 0.0, 0.0, 1.0);
+    float yTop = P0.x - 12.0;
+    float yBot = 40.0;
+    float ta;
+    float tb;
+    if (abs(dir.y) < 0.0005) {
+        if (o.y < yBot || o.y > yTop) return vec4(0.0, 0.0, 0.0, 1.0);
+        ta = 0.0;
+        tb = 1.0e9;
+    } else {
+        float t1 = (yBot - o.y) / dir.y;
+        float t2 = (yTop - o.y) / dir.y;
+        ta = max(min(t1, t2), 0.0);
+        tb = max(t1, t2);
+    }
+    tb = min(min(tb, gTerr), 5000.0);
+    if (tb <= ta) return vec4(0.0, 0.0, 0.0, 1.0);
+    const int N = 22;
+    float jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))) + fract(P0.w * 0.7548));
+    float day = P1.w;
+    vec3 base = vec3(0.50, 0.54, 0.60) * (0.20 + 0.80 * day);
+    float T = 1.0;
+    vec3 col = vec3(0.0);
+    float prev = 0.0;
+    for (int i = 0; i < N; i++) {
+        // густіші кроки біля камери
+        float u = (float(i) + 0.5 + (jit - 0.5)) / float(N);
+        float tt2 = ta + (tb - ta) * u * u;
+        float len = (tb - ta) * 2.0 * u / float(N);
+        vec3 p = o + dir * tt2;
+        float d = fogAt(p, P0.w);
+        if (d > 0.001) {
+            float a = 1.0 - exp(-d * len * 0.034);
+            float g = stormMap(p.xz - P1.xy).y;
+            vec3 lit = base * (1.0 - 0.45 * g);
+            col += T * a * lit;
+            T *= 1.0 - a;
+            if (T < 0.02) break;
+        }
+    }
+    return vec4(col * Tint.rgb * 1.25, T);
+}
+
+void main() {
+    vec4 far4 = InvPV * vec4(ndc, 1.0, 1.0);
+    vec3 dir = normalize(far4.xyz / far4.w);
+    vec3 o = CamPos.xyz;
+    vec2 uv = ndc * 0.5 + 0.5;
+    float dz = texture(Depth, uv).r;
+    if (dz < 1.0) {
+        vec4 wp = InvPV * vec4(ndc, dz * 2.0 - 1.0, 1.0);
+        gTerr = length(wp.xyz / wp.w);
+    }
+    vec4 cl = cloudPass(dir, o);
+    vec4 fg = fogPass(dir, o);
+    // серпанок між камерою й усім, що за ним: хмарами й землею
+    float aTot = 1.0 - fg.a * (1.0 - cl.a);
+    if (aTot < 0.002) discard;
+    fragColor = vec4(fg.rgb + fg.a * cl.rgb, aTot);
 }
