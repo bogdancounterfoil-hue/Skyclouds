@@ -123,65 +123,127 @@ float density(vec3 p, float cm, float s, bool full) {
     return clamp(d * 2.0, 0.0, 1.0);
 }
 
-// шквальна лінія. Координати: u уздовж лінії, v уздовж руху (+ це фронт), s = v / глибина.
-// Спереду низька "полиця" з шарами, за нею темна основа, далі висока башта й тонке ковадло позаду.
+// Шквальна лінія. Координати: u уздовж лінії, v уздовж руху (+ це фронт), s = v / глибина.
+// Порядок спереду назад: КЕПКА (високі шари, найдалі вперед), ПОЛИЦЯ (низька труба з потічками), потім темна основа з баштою й дощем.
+// a1.w = ріст 0..1, плюс 2.0, якщо вже йде дощ.
+void sqFrame(vec3 p, vec4 a0, vec4 a1, out float u, out float v, out float s) {
+    float lh = a1.x;
+    vec2 d = p.xz - P1.xy - a0.xy;
+    u = -d.x * a0.w + d.y * a0.z;
+    v = d.x * a0.z + d.y * a0.w;
+    float tb = clamp(u / lh, -1.0, 1.0);
+    float lobe = 85.0 * (noise2(vec2(u * 0.0035, 3.0)) - 0.5) + 40.0 * (noise2(vec2(u * 0.011, 9.0)) - 0.5);
+    v -= 70.0 * (1.0 - tb * tb) + lobe;
+    s = v / a1.y + 0.07 * (noise2(vec2(u, v) * 0.008 + 21.0) - 0.5);
+}
+
 float sqDensity(vec3 p, vec4 a0, vec4 a1, bool full, out float dark) {
     dark = 0.0;
     float lh = a1.x;
-    float w = a1.y;
-    vec2 d = p.xz - P1.xy - a0.xy;
-    float u = -d.x * a0.w + d.y * a0.z;
-    float v = d.x * a0.z + d.y * a0.w;
-    float tb = clamp(u / lh, -1.0, 1.0);
-    // дуга + довгі "горби" лінії (як виступи ехо на радарі) + рвані краї
-    float lobe = 85.0 * (noise2(vec2(u * 0.0035, 3.0)) - 0.5) + 40.0 * (noise2(vec2(u * 0.011, 9.0)) - 0.5);
-    v -= 70.0 * (1.0 - tb * tb) + lobe;
-    float s = v / w;
-    s += 0.07 * (noise2(vec2(u, v) * 0.008 + 21.0) - 0.5);
+    float gr = a1.w - 2.0 * step(1.5, a1.w);
+    float u;
+    float v;
+    float s;
+    sqFrame(p, a0, a1, u, v, s);
     float mu = 1.0 - smoothstep(0.75 * lh, 1.1 * lh, abs(u));
-    // "кепка": верхні шари висунуті вперед над низькою полицею
-    float yr = clamp((p.y - P0.x) / 420.0, 0.0, 1.0);
-    float fl = 1.05 + 0.55 * yr;
-    float frontTaper = 1.0 - smoothstep(fl - 0.25, fl, s);
     float rear = 1.0 - smoothstep(1.7, 2.6, -s);
-    float env = mu * frontTaper * rear * a1.z;
+    float front = 1.0 - smoothstep(2.2, 2.6, s);
+    float env = mu * rear * front * a1.z;
     if (env <= 0.002) return 0.0;
     float base = P0.x;
     float y = p.y;
     float nb = noise2(vec2(u, v) * 0.0045);
-    float yBot = base - 34.0 - 30.0 * smoothstep(0.15, 1.0, s) + 55.0 * (nb - 0.5) + 150.0 * smoothstep(0.95, 1.45, s);
-    if (full) yBot += 18.0 * (noise2(vec2(u, v) * 0.02 + 7.0) - 0.5);
-    // найвища й найгустіша смуга одразу за фронтом (червоне на радарі), далі низька широка "зелена" частина
-    float core = smoothstep(1.55, 0.60, s) * (1.0 - smoothstep(-0.55, -1.2, s));
-    float strat = smoothstep(-0.3, -0.9, s);
-    float T = 22.0 + 130.0 * smoothstep(0.0, 1.0, (1.05 - s) / 0.8) + 380.0 * core + 120.0 * strat;
-    float h = (y - yBot) / T;
-    float dsh = 0.0;
-    if (h > 0.0 && h < 1.0) {
-        float prof = smoothstep(0.0, 0.28, h) * (1.0 - smoothstep(0.55, 1.0, h));
-        float det = 0.6;
-        if (full) {
-            float shelfW = smoothstep(0.0, 0.7, s);
-            vec3 qd = vec3(u * 0.034, y * 0.060, v * 0.050);
-            float a1n = 1.0 - abs(2.0 * noise3(qd + vec3(0.0, P0.w * 0.00045, P0.w * 0.0002)) - 1.0);
-            float a2n = 1.0 - abs(2.0 * noise3(qd * 2.3 + 5.0) - 1.0);
-            det = 0.62 * a1n + 0.38 * a2n;
-            float lay = 0.5 + 0.5 * sin(y * 0.16 + s * 5.0 + noise2(vec2(u * 0.004, v * 0.010) + y * 0.012) * 5.0);
-            det = det * (1.0 - 0.28 * shelfW) + lay * 0.28 * shelfW;
+    float gg = 0.25 + 0.75 * gr;
+    float dB = 0.0;
+    float dS = 0.0;
+    float dC = 0.0;
+
+    // --- ТЕМНА ОСНОВА Й БАШТА: за полицею
+    float bodyW = 1.0 - smoothstep(0.10, 0.45, s);
+    if (bodyW > 0.0) {
+        float yBotB = base - 34.0 + 40.0 * (nb - 0.5);
+        float core = smoothstep(0.35, -0.3, s) * (1.0 - smoothstep(-0.55, -1.2, s));
+        float strat = smoothstep(-0.3, -0.9, s);
+        float Tb = 60.0 + 400.0 * core * gg + 110.0 * strat;
+        float hb = (y - yBotB) / Tb;
+        if (hb > 0.0 && hb < 1.0) {
+            float prof = smoothstep(0.0, 0.25, hb) * (1.0 - smoothstep(0.55, 1.0, hb));
+            float det = 0.6;
+            if (full) {
+                vec3 qd = vec3(u * 0.030, y * 0.050, v * 0.040);
+                float x1 = 2.0 * noise3(qd + vec3(0.0, P0.w * 0.00045, P0.w * 0.0002)) - 1.0;
+                float x2 = 2.0 * noise3(qd * 2.3 + 5.0) - 1.0;
+                det = 0.62 * mix(1.0 - abs(x1), 1.0 - x1 * x1, 0.6) + 0.38 * mix(1.0 - abs(x2), 1.0 - x2 * x2, 0.6);
+            }
+            dB = clamp((env * bodyW * prof * 1.25 - (1.0 - det) * 0.55) * 2.3, 0.0, 1.0);
         }
-        float dd = env * prof * 1.25 - (1.0 - det) * 0.60;
-        dsh = clamp(dd * 2.3, 0.0, 1.0);
     }
-    // ковадло: тонкий шар високо позаду
-    float ha = (y - (base + 470.0)) / 45.0;
-    float ea = mu * smoothstep(-0.3, -0.9, s) * (1.0 - smoothstep(2.0, 3.2, -s)) * a1.z;
-    float an = 0.0;
-    if (ha > 0.0 && ha < 1.0 && ea > 0.002) {
-        an = clamp((1.0 - abs(ha * 2.0 - 1.0)) * ea * 1.6 - 0.35 * 0.4, 0.0, 1.0) * 0.9;
+
+    // --- ПОЛИЦЯ: низька труба з потічками, нижче за кепку, перед основою й дощем
+    float shF = (1.0 - smoothstep(0.95, 1.25, s)) * smoothstep(-0.10, 0.25, s);
+    if (shF > 0.0) {
+        float yBotS = base - 74.0 + 28.0 * (nb - 0.5) + 55.0 * smoothstep(0.6, 1.25, s);
+        float Ts = (70.0 + 150.0 * smoothstep(1.2, 0.3, s)) * (0.5 + 0.5 * gr);
+        float hs = (y - yBotS) / Ts;
+        if (hs > 0.0 && hs < 1.0) {
+            float prof = smoothstep(0.0, 0.18, hs) * (1.0 - smoothstep(0.45, 1.0, hs));
+            float det = 0.62;
+            if (full) {
+                vec3 qd = vec3(u * 0.030, y * 0.055, v * 0.040);
+                float x1 = 2.0 * noise3(qd + vec3(0.0, P0.w * 0.0004, 0.0)) - 1.0;
+                float bl = mix(1.0 - abs(x1), 1.0 - x1 * x1, 0.5);
+                // потічки: нахилені смуги від переднього низького краю назад і вгору
+                float lay = 0.5 + 0.5 * sin(s * 20.0 - (y - base) * 0.065 + (noise2(vec2(u * 0.006, v * 0.01)) - 0.5) * 5.0);
+                det = 0.45 * bl + 0.55 * lay;
+            } else {
+                det = 0.6;
+            }
+            dS = clamp((env * shF * prof * 1.5 - (1.0 - det) * 0.60) * 2.8, 0.0, 1.0) * smoothstep(0.03, 0.16, gr);
+        }
     }
-    float res = max(dsh, an);
-    dark = clamp(0.40 + 0.60 * smoothstep(-1.5, -0.2, s) * (1.0 - 0.55 * smoothstep(0.45, 1.0, s)), 0.0, 1.0) * clamp(env * 1.2, 0.0, 1.0);
+
+    // --- КЕПКА: високі шари, сягають далі вперед за всіх, зростають знизу вгору
+    float capEnv = env * (1.0 - smoothstep(1.0, 2.2, s)) * (1.0 - smoothstep(-1.0, -1.6, s)) * smoothstep(0.18, 0.55, gr);
+    if (capEnv > 0.002) {
+        float yC0 = base + 45.0 + 150.0 * smoothstep(0.1, 0.9, gr) + 80.0 * smoothstep(0.5, 2.2, s);
+        float Tc = 90.0 + 140.0 * gr;
+        float hc = (y - yC0) / Tc;
+        if (hc > 0.0 && hc < 1.0) {
+            float prof = smoothstep(0.0, 0.28, hc) * (1.0 - smoothstep(0.5, 1.0, hc));
+            float det = 0.6;
+            if (full) {
+                // витягнуті вздовж лінії смуги
+                vec3 qd = vec3(u * 0.0075, y * 0.040 + v * 0.0040, v * 0.026);
+                float x1 = 2.0 * noise3(qd + vec3(0.0, P0.w * 0.0003, 0.0)) - 1.0;
+                float x2 = 2.0 * noise3(qd * 2.4 + 4.0) - 1.0;
+                det = 0.60 * mix(1.0 - abs(x1), 1.0 - x1 * x1, 0.5) + 0.40 * mix(1.0 - abs(x2), 1.0 - x2 * x2, 0.5);
+            }
+            dC = clamp((capEnv * prof * 1.3 - (1.0 - det) * 0.50) * 2.2, 0.0, 1.0);
+        }
+    }
+
+    float res = max(dB, max(dS, dC));
+    float sum = dB + dS + dC;
+    if (sum > 0.001) {
+        // основа найтемніша, полиця середня й світліша зверху, кепка темно-сіра
+        dark = (dB * 0.90 + dS * 0.42 + dC * 0.50) / sum;
+    }
+    dark = clamp(dark, 0.0, 1.0) * clamp(env * 1.2, 0.0, 1.0);
     return res;
+}
+
+// дощ за полицею: вертикальні пасма, рахується тут, а не з карти (карта грубша)
+float sqRain(vec3 p, vec4 a0, vec4 a1) {
+    if (a1.w < 1.5) return 0.0;
+    float u;
+    float v;
+    float s;
+    sqFrame(p, a0, a1, u, v, s);
+    float mu = 1.0 - smoothstep(0.75 * a1.x, 1.05 * a1.x, abs(u));
+    float band = smoothstep(0.30, 0.02, s) * (1.0 - smoothstep(-1.0, -1.6, s));
+    if (mu * band <= 0.0) return 0.0;
+    float strands = noise2(vec2(u * 0.030, v * 0.012 + P0.w * 0.0003));
+    return mu * band * a1.z * (0.65 + 0.75 * strands);
 }
 
 // чи може промінь зачепити шквал (запас по краях, щоб не втратити тінь від нього)
@@ -197,7 +259,7 @@ bool rayHitsSq(vec4 a0, vec4 a1, float t0, float t1, vec3 o, vec3 d) {
     float hi = t1;
     float U = 1.1 * lh + 100.0;
     float vlo = -3.3 * w - 100.0;
-    float vhi = 1.60 * w + 170.0;
+    float vhi = 2.60 * w + 170.0;
     if (abs(ud) < 1e-6) { if (abs(uo) > U) return false; }
     else {
         float ta = (-U - uo) / ud;
@@ -320,8 +382,12 @@ vec4 cloudPass(vec3 dir, vec3 o) {
 // дощовий серпанок: об'єм від землі до низу хмар, видно здалеку, всередині оточує. Хмари над головою крізь нього видно.
 float fogAt(vec3 p, float tt, float camD, out float g) {
     g = stormMap(p.xz - P1.xy).y;
+    if (P3.x > 0.5) {
+        g = max(g, sqRain(p, SqA0, SqA1));
+        if (P3.x > 1.5) g = max(g, sqRain(p, SqB0, SqB1));
+    }
     if (g < 0.01) return 0.0;
-    float top = P0.x - 12.0;
+    float top = P0.x - (P3.x > 0.5 ? 70.0 : 12.0);
     float topFade = 1.0 - smoothstep(top - 70.0, top, p.y);
     float hh = max(p.y - 63.0, 0.0);
     // поблизу серпанок лежить низько (над головою видно хмари), здалеку це суцільні стовпи від землі до хмар
