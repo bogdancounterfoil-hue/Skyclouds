@@ -311,6 +311,8 @@ vec4 cloudPass(vec3 dir, vec3 o) {
 
     float steps = hasSq ? min(P1.z * 1.25, 44.0) : P1.z;
     steps = max(steps * (1.0 - 0.25 * smoothstep(1500.0, 4000.0, tn)), 12.0);
+    // тонка товща (дивимось угору) не потребує густих кроків
+    steps = max(steps * clamp(0.40 + (tf - tn) / 500.0, 0.0, 1.0), 10.0);
     float dt = (tf - tn) / steps;
     // зернистість: інтерліваний шум градієнта + зсув у часі, далі її згладжує розмиття при виведенні на екран
     float jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))) + fract(P0.w * 0.618034));
@@ -327,6 +329,7 @@ vec4 cloudPass(vec3 dir, vec3 o) {
         if (float(i) >= steps) break;
         vec3 p = o + dir * t;
         float sS = storm(p.xz - P1.xy);
+        float sMap = sS;   // темрява від карти гроз, окремо від шквалу
         float cm = cloudMask(p.xz - P1.xy, sS);
         float dn = 0.0;
         if (cm > 0.03) dn = density(p, cm, sS, true);
@@ -348,14 +351,15 @@ vec4 cloudPass(vec3 dir, vec3 o) {
             sS = max(sS, dkSq * smoothstep(0.02, 0.25, dSq));
             // скільки хмари між точкою й сонцем
             float l = 0.0;
-            if (cm > 0.01) l = density(p + sun * 10.0, cm, sS, false) + density(p + sun * 30.0, cm, sS, false);
+            if (cm > 0.01) l = 2.0 * density(p + sun * 18.0, cm, sS, false);
             if (hasSq) {
                 float dd;
                 l += 2.0 * sqDensity(p + sun * 45.0, SqA0, SqA1, false, dd);
                 if (P3.x > 1.5) l += 2.0 * sqDensity(p + sun * 45.0, SqB0, SqB1, false, dd);
             }
             // темрява наростає плавно: від білого через світло-сіре до темно-сірого
-            float sdk = max(pow(clamp(sS, 0.0, 1.0), 1.35) * 0.85, dkSq * smoothstep(0.02, 0.25, dSq));
+            // хмари з дощем: світло- або темно-сірі (не чорні); чорними бувають лише шквальні
+            float sdk = max(min(pow(clamp(sMap, 0.0, 1.0), 1.35) * 0.85, 0.50), dkSq * smoothstep(0.02, 0.25, dSq));
             float shadow = 0.18 * (1.0 - sdk) + (1.0 - 0.18 * (1.0 - sdk)) * exp(-l * (1.05 + 0.9 * sdk));
             float powder = 1.0 - exp(-dTot * 4.0);
             float cosS = dot(dir, sun);
@@ -368,7 +372,7 @@ vec4 cloudPass(vec3 dir, vec3 o) {
             float a = 1.0 - exp(-dTot * dt * 0.05);
             col += T * a * lit;
             T *= 1.0 - a;
-            if (T < 0.03) break;
+            if (T < 0.06) break;
         }
         t += dt;
     }
@@ -419,6 +423,7 @@ vec4 fogPass(vec3 dir, vec3 o) {
     float jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))) + fract(P0.w * 0.7548));
     float day = P1.w;
     vec3 base = vec3(0.50, 0.54, 0.60) * (0.20 + 0.80 * day);
+    if (P3.z > 0.5) base = vec3(0.86, 0.89, 0.94) * (0.35 + 0.65 * day);   // завіса снігу біла
     float T = 1.0;
     vec3 col = vec3(0.0);
     float prev = 0.0;
