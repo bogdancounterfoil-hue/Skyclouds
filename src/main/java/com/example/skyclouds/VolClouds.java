@@ -80,7 +80,7 @@ public final class VolClouds {
         }
         int n = (a != null ? 1 : 0) + (b != null ? 1 : 0);
         boolean sqRain = (a != null && a.stage >= 2) || (b != null && b.stage >= 2);
-        sh.safeGetUniform("P3").set((float) n, (fogAny || sqRain) ? 1.0f : 0.0f, 0.0f, 0.0f);
+        sh.safeGetUniform("P3").set((float) n, (fogAny || sqRain) ? 1.0f : 0.0f, Seasons.snowing(Seasons.gameTime) ? 1.0f : 0.0f, 0.0f);
         if (a != null) {
             sh.safeGetUniform("SqA0").set(a.cx, a.cz, a.nx, a.nz);
             sh.safeGetUniform("SqA1").set(a.lineHalf(time), a.lineDepth(time), a.amp(time), a.grow(time) + (a.stage >= 2 ? 2.0f : 0.0f));
