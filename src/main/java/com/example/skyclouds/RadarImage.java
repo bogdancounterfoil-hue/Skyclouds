@@ -206,14 +206,15 @@ final class RadarImage {
         float mu = 1.0f - Storms.smooth01((Math.abs(t) - 0.80f) / 0.30f);
         if (mu <= 0.0f) return 0.0f;
         // виступи фронту (великі й дрібні) і загнуті назад кінці
-        float lobe = (noise(u, 0.0f, 420.0f, c.id + 41) - 0.5f) * 0.36f * w
-                + (noise(u, 0.0f, 130.0f, c.id + 42) - 0.5f) * 0.14f * w;
-        float v = c.sqV - lobe + 0.40f * w * t * t;
-        v += (noise(xs, zs, 38.0f, c.id + 43) - 0.5f) * 0.05f * w;       // рвана кромка
-        if (v > 0.22f * w) return 0.0f;
+        // виступи лише вперед: ехо ніколи не відстає від справжньої зони дощу (там, де в грі вже ллє, радар теж показує шквал)
+        float lobe = noise(u, 0.0f, 420.0f, c.id + 41) * 0.20f * w
+                + noise(u, 0.0f, 130.0f, c.id + 42) * 0.08f * w;
+        float v = c.sqV - lobe;
+        v += (noise(xs, zs, 38.0f, c.id + 43) - 0.5f) * 0.04f * w;       // рвана кромка
+        if (v > 0.45f * w) return 0.0f;
         // вузька тонка лінія "поштовху" перед фронтом
-        float fine = (float) Math.exp(-Math.pow((v - 0.15f * w) / (0.025f * w), 2.0)) * 0.07f;
-        float front = Storms.smooth01((0.10f * w - v) / (0.07f * w));
+        float fine = (float) Math.exp(-Math.pow((v - 0.40f * w) / (0.025f * w), 2.0)) * 0.07f;
+        float front = Storms.smooth01((0.34f * w - v) / (0.22f * w));
         float core = (float) Math.exp(Math.min(0.0f, v) / (0.30f * w));
         float strat = (float) Math.exp(Math.min(0.0f, v) / (1.1f * w))
                 * (1.0f - Storms.smooth01((-v - 1.4f * w) / (0.9f * w)));
