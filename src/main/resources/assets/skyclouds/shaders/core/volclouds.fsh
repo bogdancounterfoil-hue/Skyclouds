@@ -15,6 +15,12 @@ uniform vec4 SqB0;
 uniform vec4 SqB1;
 uniform vec4 Su0;      // суперкомірка: xy центр, z радіус, w сила
 uniform vec4 Su1;      // суперкомірка: x висота башти, yz напрямок вітру, w ріст
+uniform vec4 Tn0;      // торнадо: xy позиція (простір хмар), z земля, w є торнадо
+uniform vec4 Tn1;      // x низ стіни-хмари, y опускання 0..1, z радіус верху воронки, w радіус низу
+uniform vec4 Tn2;      // xy відхилення кінчика, z розмах вигину, w фаза вигину
+uniform vec4 Tn3;      // x кут обертання, y радіус диска, z поява диска, w спалах
+uniform vec4 Tn4;      // x радіус пилу, y висота пилу, z степінь профілю, w кількість пилу
+uniform vec4 Tn5;      // x сформованість, y швидкість обертання, z радіус біля землі, w id
 uniform vec4 SunDir;   // xyz: напрямок на сонце
 uniform vec4 Tint;     // rgb: загальне затемнення (шторм, ніч)
 
@@ -459,6 +465,207 @@ vec4 cloudPass(vec3 dir, vec3 o) {
     return vec4(col * Tint.rgb * fade, alpha);
 }
 
+// ---------------------------------------------------------------- торнадо
+vec2 funOff(float t) {
+    float s = pow(1.0 - t, 1.6);
+    float cu = Tn2.z * sin(t * 3.6 + Tn2.w) * min(1.0, t * 6.0);
+    return Tn2.xy * s + vec2(cu, 0.45 * cu * cos(t * 3.0 + Tn2.w * 0.8));
+}
+
+vec2 rot2(vec2 d, float a) {
+    float c = cos(a);
+    float s = sin(a);
+    return vec2(c * d.x - s * d.y, s * d.x + c * d.y);
+}
+
+float billow(float n) {
+    float x = 2.0 * n - 1.0;
+    return mix(1.0 - abs(x), 1.0 - x * x, 0.6);
+}
+
+// густина торнадо: воронка (нитка, що опускається й розширюється), диск-комір під хмарою, пил біля землі, короткі клаптики
+float torDensity(vec3 p, float dist, bool full, out float tone) {
+    float tt = P0.w;
+    float tipY = Tn1.x - Tn1.y * (Tn1.x - Tn0.z);
+    float topY = Tn1.x + 20.0;
+    vec2 pw = p.xz - P1.xy - Tn0.xy;
+    float dF = 0.0;
+    float dD = 0.0;
+    float dU = 0.0;
+    float dP = 0.0;
+    float touched = smoothstep(0.92, 1.0, Tn1.y);
+    float formed = Tn5.x;
+
+    // --- воронка
+    if (p.y > tipY - 2.0 && p.y < topY && Tn1.y > 0.015) {
+        float t = clamp((p.y - tipY) / max(topY - tipY, 1.0), 0.0, 1.0);
+        vec2 off = funOff(t);
+        // кінчик нитки, що ще не торкнувся землі, віє вбік
+        off += (1.0 - touched) * (1.0 - t) * (1.0 - t) * 7.0 * vec2(noise2(vec2(tt * 0.002, 3.0)) - 0.5, noise2(vec2(tt * 0.002, 9.0)) - 0.5);
+        vec2 d = pw - off;
+        float rad = length(d);
+        float r = Tn1.w + (Tn1.z - Tn1.w) * pow(t, Tn4.z);
+        r = max(r, dist * 0.0022);
+        if (rad < r * 2.2 + 2.0) {
+            float sw = -Tn5.y * 0.9 * Tn3.x + t * 3.0;
+            vec2 dr = rot2(d, sw);
+            float det = 0.6;
+            float n1 = noise3(vec3(dr / (r + 3.0) * 1.8, p.y * 0.045 + tt * 0.0006));
+            float bl = billow(n1);
+            if (full) {
+                float n2 = noise3(vec3(dr / (r + 3.0) * 4.2, p.y * 0.09 - tt * 0.0012) + 5.0);
+                det = 0.62 * bl + 0.38 * billow(n2);
+            } else {
+                det = 0.7 * bl + 0.3;
+            }
+            float rn = r * (0.80 + 0.50 * bl);
+            float env = 1.0 - smoothstep(0.55, 1.0, rad / rn);
+            // нитка рветься: шматочки відриваються від кінця, поки воронка не торкнулася землі
+            float piece = smoothstep(0.30, 0.58, noise3(vec3(0.0, p.y * 0.10 + tt * 0.0035, floor(tt * 0.01)) + 11.0));
+            float tearZone = (1.0 - touched) * (1.0 - smoothstep(0.0, 0.5, t));
+            env *= mix(1.0, piece, tearZone);
+            float vert = smoothstep(0.0, 0.03, t) * (1.0 - smoothstep(0.97, 1.0, t));
+            dF = clamp((env * 1.5 - (1.0 - det) * 0.5) * 2.2, 0.0, 1.0) * vert * (0.55 + 0.45 * formed);
+        }
+    }
+
+    // --- диск-комір стіни-хмари: звужується й опускається разом із воронкою
+    if (Tn3.z > 0.01) {
+        float yTopW = P0.x - 100.0;
+        float yBotW = Tn1.x - 14.0 * smoothstep(0.0, 1.0, Tn1.y);
+        float hh = (p.y - yBotW) / max(yTopW - yBotW, 1.0);
+        if (hh > 0.0 && hh < 1.0) {
+            float rW = Tn3.y * (0.50 + 0.50 * smoothstep(0.0, 0.8, hh));
+            float rad = length(pw);
+            if (rad < rW * 1.5) {
+                vec2 dr = rot2(pw, -Tn3.x * 1.3);
+                float n = noise3(vec3(dr * 0.030, p.y * 0.04 + tt * 0.0004));
+                float bl = billow(n);
+                float det = 0.6;
+                if (full) {
+                    float n2 = noise3(vec3(dr * 0.075, p.y * 0.09 - tt * 0.0010) + 4.0);
+                    det = 0.6 * bl + 0.4 * billow(n2);
+                } else {
+                    det = 0.7 * bl + 0.3;
+                }
+                float rn = rW * (0.72 + 0.50 * bl);
+                float env = (1.0 - smoothstep(0.55, 1.0, rad / rn)) * smoothstep(0.0, 0.18, hh) * (1.0 - smoothstep(0.88, 1.0, hh)) * Tn3.z;
+                dD = clamp((env * 1.3 - (1.0 - det) * 0.55) * 2.0, 0.0, 1.0);
+            }
+        }
+    }
+
+    // --- пил біля землі: мінливий за прозорістю, пухнастий
+    if (Tn4.w > 0.01) {
+        float hh = (p.y - Tn0.z) / Tn4.y;
+        if (hh > -0.05 && hh < 1.15) {
+            float h1 = clamp(hh, 0.0, 1.0);
+            float rr = Tn4.x * mix(1.0, 0.30, pow(h1, 0.8)) * (1.0 + 0.15 * sin(h1 * 6.0));
+            vec2 d = pw - Tn2.xy * (1.0 - h1);
+            float rad = length(d);
+            if (rad < rr * 1.6) {
+                vec2 dr = rot2(d, -Tn5.y * 0.35 * Tn3.x - h1 * 1.5);
+                float n = noise3(vec3(dr * 0.050, p.y * 0.06 + tt * 0.0007) + 20.0);
+                float bl = billow(n);
+                float fine = full ? noise3(vec3(dr * 0.13, p.y * 0.12 - tt * 0.0016) + 31.0) : 0.5;
+                float rn = rr * (0.60 + 0.60 * bl);
+                float env = 1.0 - smoothstep(0.30, 1.0, rad / rn);
+                float vary = smoothstep(0.20, 0.80, noise3(vec3(dr * 0.012 + tt * 0.0004, p.y * 0.02, 7.0)));
+                dU = clamp(env * (1.0 - smoothstep(0.35, 1.0, h1)) * Tn4.w * (0.25 + 1.0 * vary) * (0.65 + 0.7 * fine) * 1.5, 0.0, 1.0);
+            }
+        }
+    }
+
+    // --- клаптики: з'являються й зникають приблизно за секунду
+    if (full && Tn1.y > 0.25) {
+        for (int i = 0; i < 3; i++) {
+            float ph0 = tt / 22.0 + float(i) * 0.37;
+            float slot = floor(ph0);
+            float ph = ph0 - slot;
+            float h1 = hash12(vec2(slot * 1.7 + float(i) * 13.1, Tn5.w));
+            float h2 = hash12(vec2(slot * 3.1 + float(i) * 5.7, Tn5.w + 4.0));
+            float h3 = hash12(vec2(slot * 2.3 + float(i) * 9.3, Tn5.w + 9.0));
+            float yp = mix(tipY + 0.1 * (topY - tipY), topY + 10.0, h1);
+            float tp = clamp((yp - tipY) / max(topY - tipY, 1.0), 0.0, 1.0);
+            float rf = Tn1.w + (Tn1.z - Tn1.w) * pow(tp, Tn4.z);
+            float a = h2 * 6.2832;
+            vec2 c = funOff(tp) + vec2(cos(a), sin(a)) * (rf * (1.3 + 1.5 * h3) + 3.0);
+            float rp = 3.0 + rf * 0.9 + 6.0 * h3;
+            vec3 dd = vec3(pw - c, (p.y - yp) * 1.4);
+            float g = 1.0 - smoothstep(0.3, 1.0, length(dd) / rp);
+            dP = max(dP, g * sin(3.1416 * ph) * 0.8 * (0.4 + 0.6 * touched));
+        }
+    }
+
+    float sum = dF + dD + dU + dP;
+    float res = max(max(dF, dD), max(dU, dP));
+    if (sum > 0.001) {
+        // воронка трохи світліша за диск, пил найсвітліший; усе сіре з легким синім відтінком
+        tone = (dF * (0.30 + 0.26 * formed) + dD * 0.34 + dU * 0.44 + dP * 0.40) / sum;
+    } else {
+        tone = 0.4;
+    }
+    return res;
+}
+
+vec4 torPass(vec3 dir, vec3 o) {
+    if (Tn0.w < 0.5) return vec4(0.0);
+    float Rb = max(max(Tn3.y * 1.15, Tn4.x * 1.45), Tn1.z * 2.0) + 45.0 + length(Tn2.xy);
+    vec2 q = o.xz - P1.xy - Tn0.xy;
+    float a = dot(dir.xz, dir.xz);
+    float tn = 0.0;
+    float tf = 7000.0;
+    if (a < 1.0e-8) {
+        if (dot(q, q) > Rb * Rb) return vec4(0.0);
+    } else {
+        float tc = -dot(q, dir.xz) / a;
+        vec2 cp = q + dir.xz * tc;
+        float h2 = Rb * Rb - dot(cp, cp);
+        if (h2 <= 0.0) return vec4(0.0);
+        float hw = sqrt(h2 / a);
+        tn = max(tc - hw, 0.0);
+        tf = tc + hw;
+    }
+    float yLo = Tn0.z - 3.0;
+    float yHi = P0.x - 90.0;
+    if (abs(dir.y) > 0.0005) {
+        float ta = (yLo - o.y) / dir.y;
+        float tb = (yHi - o.y) / dir.y;
+        tn = max(tn, min(ta, tb));
+        tf = min(tf, max(ta, tb));
+    } else if (o.y < yLo || o.y > yHi) return vec4(0.0);
+    tf = min(tf, gTerr);
+    if (tf <= tn || tn > 6500.0) return vec4(0.0);
+    float steps = clamp((tf - tn) / 7.0, 14.0, 46.0);
+    float dt = (tf - tn) / steps;
+    float jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))) + fract(P0.w * 0.4142));
+    float t = tn + dt * jit;
+    float day = P1.w;
+    vec3 sun = normalize(SunDir.xyz);
+    float T = 1.0;
+    vec3 col = vec3(0.0);
+    for (int i = 0; i < 46; i++) {
+        if (float(i) >= steps) break;
+        vec3 p = o + dir * t;
+        float tone;
+        float d = torDensity(p, t, true, tone);
+        if (d > 0.01) {
+            float ts;
+            float l = torDensity(p + sun * 10.0, t, false, ts);
+            float sh = exp(-l * 1.2);
+            vec3 lit = vec3(0.92, 0.98, 1.10) * tone * (0.28 + 0.72 * day) * (0.55 + 0.45 * sh) * (1.0 + 1.6 * Tn3.w);
+            lit = vec3(1.0) - exp(-lit * 1.6);
+            float al = 1.0 - exp(-d * dt * 0.16);
+            col += T * al * lit;
+            T *= 1.0 - al;
+            if (T < 0.04) break;
+        }
+        t += dt;
+    }
+    float fade = 1.0 - smoothstep(4500.0, 6500.0, tn);
+    return vec4(col * Tint.rgb * fade, (1.0 - T) * fade);
+}
+
 // дощовий серпанок: об'єм від землі до низу хмар, видно здалеку, всередині оточує. Хмари над головою крізь нього видно.
 float fogAt(vec3 p, float tt, float camD, out float g) {
     g = stormMap(p.xz - P1.xy).y;
@@ -533,6 +740,9 @@ void main() {
         gTerr = length(wp.xyz / wp.w);
     }
     vec4 cl = cloudPass(dir, o);
+    // торнадо під хмарами: поверх них, але за дощовим серпанком
+    vec4 tr = torPass(dir, o);
+    cl = vec4(tr.rgb + (1.0 - tr.a) * cl.rgb, 1.0 - (1.0 - tr.a) * (1.0 - cl.a));
     vec4 fg = fogPass(dir, o);
     // серпанок між камерою й усім, що за ним: хмарами й землею
     float aTot = 1.0 - fg.a * (1.0 - cl.a);
