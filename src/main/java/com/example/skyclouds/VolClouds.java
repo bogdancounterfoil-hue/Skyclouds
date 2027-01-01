@@ -80,7 +80,30 @@ public final class VolClouds {
         }
         int n = (a != null ? 1 : 0) + (b != null ? 1 : 0);
         boolean sqRain = (a != null && a.stage >= 2) || (b != null && b.stage >= 2);
-        sh.safeGetUniform("P3").set((float) n, (fogAny || sqRain) ? 1.0f : 0.0f, Seasons.snowing(Seasons.gameTime) ? 1.0f : 0.0f, 0.0f);
+        // найближча суперкомірка
+        Storms.Cell su = null;
+        float ds = Float.MAX_VALUE;
+        for (int i = 0; i < Storms.activeSize(); i++) {
+            Storms.Cell c = Storms.active(i);
+            if (!c.sup || c.vis(time) <= 0.02f) continue;
+            float dx = c.cx - camXs;
+            float dz = c.cz - camZs;
+            float d = dx * dx + dz * dz;
+            if (d < ds) {
+                ds = d;
+                su = c;
+            }
+        }
+        sh.safeGetUniform("P3").set((float) n, (fogAny || sqRain || su != null) ? 1.0f : 0.0f, Seasons.snowing(Seasons.gameTime) ? 1.0f : 0.0f, su != null ? 1.0f : 0.0f);
+        if (su != null) {
+            double vx = Wind.velX();
+            double vz = Wind.velZ();
+            double len = Math.sqrt(vx * vx + vz * vz);
+            float wdx = len > 1.0e-6 ? (float) (vx / len) : 1.0f;
+            float wdz = len > 1.0e-6 ? (float) (vz / len) : 0.0f;
+            sh.safeGetUniform("Su0").set(su.cx, su.cz, su.curRadius(time), su.vis(time));
+            sh.safeGetUniform("Su1").set(SupercellRenderer.towerHeight(su, time), wdx, wdz, su.grow(time));
+        }
         if (a != null) {
             sh.safeGetUniform("SqA0").set(a.cx, a.cz, a.nx, a.nz);
             sh.safeGetUniform("SqA1").set(a.lineHalf(time), a.lineDepth(time), a.amp(time), a.grow(time) + (a.stage >= 2 ? 2.0f : 0.0f));

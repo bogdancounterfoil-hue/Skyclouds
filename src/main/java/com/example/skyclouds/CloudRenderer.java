@@ -198,7 +198,8 @@ public final class CloudRenderer {
         RenderSystem.depthMask(true);
 
         // об'ємні суперкомірки і шквальні лінії
-        SupercellRenderer.render(cam, partial, time, height, r, g, b, modelView, projection);
+        if (vol) SupercellRenderer.clear();
+        else SupercellRenderer.render(cam, partial, time, height, r, g, b, modelView, projection);
         RenderSystem.depthMask(true);
         if (!vol) SquallRenderer.render(cam, partial, time, height, r, g, b, modelView, projection);
 
