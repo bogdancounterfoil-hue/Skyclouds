@@ -570,7 +570,7 @@ float torDensity(vec3 p, float dist, bool full, out float tone) {
                 float fine = full ? noise3(vec3(dr * 0.13, p.y * 0.12 - tt * 0.0016) + 31.0) : 0.5;
                 float rn = rr * (0.60 + 0.60 * bl);
                 float env = 1.0 - smoothstep(0.30, 1.0, rad / rn);
-                float vary = smoothstep(0.20, 0.80, noise3(vec3(dr * 0.012 + tt * 0.0004, p.y * 0.02, 7.0)));
+                float vary = smoothstep(0.20, 0.80, noise3(vec3(dr * 0.012 + tt * 0.0004, p.y * 0.02 + 7.0)));
                 dU = clamp(env * (1.0 - smoothstep(0.35, 1.0, h1)) * Tn4.w * (0.25 + 1.0 * vary) * (0.65 + 0.7 * fine) * 1.5, 0.0, 1.0);
             }
         }
