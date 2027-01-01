@@ -25,6 +25,7 @@ public final class ServerSeason {
     private static final HashSet<Long> LOADED_SET = new HashSet<>();
     private static final ArrayDeque<Long> SETTLE = new ArrayDeque<>();
     private static int tickN;
+    private static long lastDay = Long.MIN_VALUE;
 
     private ServerSeason() {}
 
@@ -59,12 +60,18 @@ public final class ServerSeason {
         if (level.dimension() != Level.OVERWORLD) return;
         tickN++;
         long dayTime = level.getDayTime();
+        // дату стрибком змінили: усі завантажені чанки доводимо до нового сезону (сніг тане, лід зникає)
+        if (lastDay != Long.MIN_VALUE && Math.abs(dayTime - lastDay) > 2000L) {
+            SETTLE.clear();
+            for (Long c : LOADED) SETTLE.add(c);
+        }
+        lastDay = dayTime;
         float winter = GameCalendar.winterness(dayTime);
         float reach = ServerIce.reach(dayTime);
         boolean cool = ServerIce.cooling(dayTime);
 
         // 1) нові чанки: довести до сезонного стану (по одному раз на 2 тіки)
-        if (tickN % 2 == 0) {
+        if (tickN % 2 == 0 || SETTLE.size() > 8) {
             Long p = SETTLE.poll();
             if (p != null) settle(level, new ChunkPos(p), winter, reach, cool);
         }

@@ -26,7 +26,10 @@ public final class Seasons {
     public static void onTick(ClientTickEvent.Post event) {
         ClientLevel lv = net.minecraft.client.Minecraft.getInstance().level;
         if (lv != null) {
-            dayTime = lv.getDayTime();
+            long nd = lv.getDayTime();
+            // дату змінили (time add / календар): прикликаний сніг скасовується, опади знову за сезоном
+            if (Math.abs(nd - dayTime) > 2000L) snowUntil = -1L;
+            dayTime = nd;
             gameTime = lv.getGameTime();
         }
     }
@@ -53,7 +56,7 @@ public final class Seasons {
 
     /** Опади зараз сніг: справжня зима або прикликаний сніг. */
     public static boolean snowing(long gameTime) {
-        return winter() > 0.30f || gameTime < snowUntil;
+        return winter() > 0.30f || (gameTime < snowUntil && summer() < 0.5f);
     }
 
     /**
