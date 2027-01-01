@@ -13,6 +13,8 @@ uniform vec4 SqA0;     // шквал 1: xy центр, zw напрямок ру�
 uniform vec4 SqA1;     // шквал 1: x півдовжина лінії, y глибина смуги, z сила
 uniform vec4 SqB0;
 uniform vec4 SqB1;
+uniform vec4 Su0;      // суперкомірка: xy центр, z радіус, w сила
+uniform vec4 Su1;      // суперкомірка: x висота башти, yz напрямок вітру, w ріст
 uniform vec4 SunDir;   // xyz: напрямок на сонце
 uniform vec4 Tint;     // rgb: загальне затемнення (шторм, ніч)
 
@@ -277,6 +279,68 @@ bool rayHitsSq(vec4 a0, vec4 a1, float t0, float t1, vec3 o, vec3 d) {
     return lo <= hi;
 }
 
+// Суперкомірка: темна пухнаста основа, башта з гвинтовою закруткою й менша кепка-ковадло ближче до центру.
+// Радіус як частка Su0.z від висоти (yf = 0 низ хмари, 1 верх).
+float suProfile(float yf) {
+    float r = mix(0.72, 0.46, smoothstep(0.04, 0.30, yf));
+    r = mix(r, 0.52, smoothstep(0.35, 0.62, yf));
+    r = mix(r, 0.66, smoothstep(0.66, 0.84, yf));   // кепка вужча за колишнє ковадло
+    r *= smoothstep(-0.08, 0.0, yf);
+    float tp = smoothstep(0.88, 1.02, yf);
+    return r * (1.0 - tp * tp);
+}
+
+float suDensity(vec3 p, bool full, out float dark) {
+    dark = 0.0;
+    float amp = Su0.w;
+    float R = Su0.z;
+    float H = Su1.x;
+    float yf = (p.y - (P0.x - 90.0)) / H;
+    if (yf < -0.08 || yf > 1.03 || amp < 0.003) return 0.0;
+    vec2 d = p.xz - P1.xy - Su0.xy;
+    d -= Su1.yz * (max(yf, 0.0) * max(yf, 0.0) * 0.30 * R);
+    float rr = suProfile(yf) * R;
+    float rho = length(d);
+    if (rho > rr * 1.35 + 30.0) return 0.0;
+    // закрутка: шум обертається разом з висотою, тож з'являються гвинтові смуги
+    float tw = yf * 2.2 + P0.w * 0.00005;
+    float cs = cos(tw);
+    float sn = sin(tw);
+    vec2 dr = vec2(cs * d.x - sn * d.y, sn * d.x + cs * d.y);
+    vec3 q = vec3(dr.x * 0.030, p.y * 0.045, dr.y * 0.030);
+    float ne = noise3(q * 0.30 + 3.0);
+    float rrn = rr * (0.80 + 0.40 * ne) + 4.0;
+    float env = (1.0 - smoothstep(0.70, 1.0, rho / rrn)) * amp;
+    float vp = smoothstep(-0.08, 0.03, yf) * (1.0 - smoothstep(0.93, 1.03, yf));
+    env *= vp;
+    if (env <= 0.002) return 0.0;
+    float det = 0.6;
+    if (full) {
+        float x1 = 2.0 * noise3(q + vec3(0.0, P0.w * 0.00045, P0.w * 0.0002)) - 1.0;
+        float x2 = 2.0 * noise3(q * 2.3 + 5.0 + vec3(0.0, -P0.w * 0.0008, 0.0)) - 1.0;
+        det = 0.62 * mix(1.0 - abs(x1), 1.0 - x1 * x1, 0.6) + 0.38 * mix(1.0 - abs(x2), 1.0 - x2 * x2, 0.6);
+        // у кепці горизонтальні шари
+        float capZ = smoothstep(0.62, 0.80, yf) * (1.0 - smoothstep(0.92, 1.0, yf));
+        det = mix(det, 0.5 + 0.5 * sin(p.y * 0.075 + ne * 6.0), 0.30 * capZ);
+    }
+    float dn = clamp((env * 1.25 - (1.0 - det) * 0.55) * 2.3, 0.0, 1.0);
+    dark = mix(0.90, 0.50, smoothstep(0.05, 0.75, yf)) * clamp(env * 1.3, 0.0, 1.0);
+    return dn;
+}
+
+bool rayHitsSu(float t0, float t1, vec3 o, vec3 d) {
+    float Rb = Su0.z * 1.25 + 60.0;
+    vec2 q = o.xz - P1.xy - Su0.xy;
+    float a = dot(d.xz, d.xz);
+    if (a < 1.0e-8) return dot(q, q) < Rb * Rb;
+    float tc = -dot(q, d.xz) / a;
+    vec2 cp = q + d.xz * tc;
+    float h2 = Rb * Rb - dot(cp, cp);
+    if (h2 <= 0.0) return false;
+    float hw = sqrt(h2 / a);
+    return tc + hw > t0 && tc - hw < t1;
+}
+
 float gTerr = 1.0e9;   // відстань до землі вздовж променя
 
 vec4 cloudPass(vec3 dir, vec3 o) {
@@ -286,30 +350,33 @@ vec4 cloudPass(vec3 dir, vec3 o) {
     if (abs(dir.y) < 0.0005) return vec4(0.0);
     // висока "шквальна" товща лише для променів, які справді проходять крізь шквал
     bool hasSq = false;
-    if (P3.x > 0.5) {
-        float sa = ((P0.x - 100.0) - o.y) / dir.y;
+    bool hasSu = false;
+    if (P3.x > 0.5 || P3.w > 0.5) {
+        float sa = ((P0.x - 120.0) - o.y) / dir.y;
         float sb = ((P0.x + P0.y + 560.0) - o.y) / dir.y;
         float sn = max(min(sa, sb), 0.0);
         float sf = min(max(sa, sb), sn + 4200.0);
         if (sf > 0.0 && sn < 7000.0) {
-            hasSq = rayHitsSq(SqA0, SqA1, sn, sf, o, dir);
+            if (P3.x > 0.5) hasSq = rayHitsSq(SqA0, SqA1, sn, sf, o, dir);
             if (!hasSq && P3.x > 1.5) hasSq = rayHitsSq(SqB0, SqB1, sn, sf, o, dir);
+            if (P3.w > 0.5) hasSu = rayHitsSu(sn, sf, o, dir);
         }
     }
-    float y0 = P0.x - (hasSq ? 100.0 : 0.0);
-    float y1 = P0.x + P0.y + (hasSq ? 560.0 : 0.0);
+    bool tall = hasSq || hasSu;
+    float y0 = P0.x - (tall ? 120.0 : 0.0);
+    float y1 = P0.x + P0.y + (tall ? 560.0 : 0.0);
     float ta = (y0 - o.y) / dir.y;
     float tb = (y1 - o.y) / dir.y;
     float tn = max(min(ta, tb), 0.0);
     float tf = max(ta, tb);
     if (tf <= 0.0 || tn > 7000.0) return vec4(0.0);
-    tf = min(tf, tn + (hasSq ? 4200.0 : 2400.0));
+    tf = min(tf, tn + (tall ? 4200.0 : 2400.0));
 
     // не малюємо хмари за землею
     tf = min(tf, gTerr);
     if (tn >= tf) return vec4(0.0);
 
-    float steps = hasSq ? min(P1.z * 1.25, 44.0) : P1.z;
+    float steps = tall ? min(P1.z * 1.25, 44.0) : P1.z;
     steps = max(steps * (1.0 - 0.25 * smoothstep(1500.0, 4000.0, tn)), 12.0);
     // тонка товща (дивимось угору) не потребує густих кроків
     steps = max(steps * clamp(0.40 + (tf - tn) / 500.0, 0.0, 1.0), 10.0);
@@ -345,6 +412,11 @@ vec4 cloudPass(vec3 dir, vec3 o) {
                 if (d2 > dSq) { dSq = d2; dkSq = dk2; }
             }
         }
+        if (hasSu) {
+            float dk3;
+            float d3 = suDensity(p, true, dk3);
+            if (d3 > dSq) { dSq = d3; dkSq = dk3; }
+        }
         float dTot = max(dn, dSq);
         if (dTot > 0.01) {
             // темрява: від грози з карти й від шквалу
@@ -356,6 +428,10 @@ vec4 cloudPass(vec3 dir, vec3 o) {
                 float dd;
                 l += 2.0 * sqDensity(p + sun * 45.0, SqA0, SqA1, false, dd);
                 if (P3.x > 1.5) l += 2.0 * sqDensity(p + sun * 45.0, SqB0, SqB1, false, dd);
+            }
+            if (hasSu) {
+                float dd2;
+                l += 2.0 * suDensity(p + sun * 45.0, false, dd2);
             }
             // темрява наростає плавно: від білого через світло-сіре до темно-сірого
             // хмари з дощем: світло- або темно-сірі (не чорні); чорними бувають лише шквальні
@@ -391,7 +467,7 @@ float fogAt(vec3 p, float tt, float camD, out float g) {
         if (P3.x > 1.5) g = max(g, sqRain(p, SqB0, SqB1));
     }
     if (g < 0.01) return 0.0;
-    float top = P0.x - (P3.x > 0.5 ? 70.0 : 12.0);
+    float top = P0.x - (P3.w > 0.5 ? 100.0 : (P3.x > 0.5 ? 70.0 : 12.0));
     float topFade = 1.0 - smoothstep(top - 70.0, top, p.y);
     vec2 c = p.xz - P1.xy;
     // окремі стовпи (~40-60 блоків) з проміжками між ними, від землі до хмар
