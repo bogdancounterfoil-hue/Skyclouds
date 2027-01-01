@@ -57,6 +57,71 @@ public final class VolClouds {
         return best;
     }
 
+    private static final float[] TYPE_TOP = {1.0f, 1.25f, 1.3f, 1.7f, 0.95f, 1.2f};
+    private static final float[] TYPE_EXP = {2.4f, 1.15f, 0.7f, 0.8f, 2.4f, 1.6f};
+
+    /** Найближче торнадо для шейдера: воронка, диск-комір, пил. Параметри ті самі, що рахував старий меш. */
+    private static void uploadTornado(ShaderInstance sh, Vec3 cam, float time, float baseY, double wx, double wz) {
+        Storms.Cell c = null;
+        double best = Double.MAX_VALUE;
+        for (int i = 0; i < Storms.activeSize(); i++) {
+            Storms.Cell k = Storms.active(i);
+            if (!k.tor || k.rot(time) <= 0.004f) continue;
+            double dx = k.torX(time) + wx - cam.x;
+            double dz = k.torZ(time) + wz - cam.z;
+            double d = dx * dx + dz * dz;
+            if (d < best) {
+                best = d;
+                c = k;
+            }
+        }
+        if (c == null) {
+            sh.safeGetUniform("Tn0").set(0.0f, 0.0f, 0.0f, 0.0f);
+            return;
+        }
+        float rot = c.rot(time);
+        float prog = c.prog(time);
+        float e = c.efNow(time);
+        float grow = c.growFrac(time);
+        float yb = baseY + c.wallBase(time);
+        float yG = TornadoEffects.groundY(c, cam);
+        if (yG > yb - 8.0f) yG = yb - 8.0f;
+        float rbase = Math.max(c.torBaseRadius(time), 0.8f);
+        float rTipT = Math.max(0.6f, rbase * 0.6f);
+        float widen = 0.25f + 0.75f * Storms.smooth01(grow / 0.85f);
+        int ty = Mth.clamp(c.torType, 0, 5);
+        float rTopT = ((4.0f + 18.0f * rot * widen) + rbase * 2.0f) * Mth.lerp(Storms.smooth01(e / 2.5f), 1.0f, TYPE_TOP[ty]);
+        // спершу проста тонка нитка; після торкання верх розширюється першим, низ трохи пізніше
+        float wt = Storms.smooth01(grow / 0.45f);
+        float wb = Storms.smooth01((grow - 0.2f) / 0.6f);
+        float rTop = Mth.lerp(wt, 1.4f, rTopT);
+        float rBot = Mth.lerp(wb, 0.5f, rTipT);
+        if (ty == 2) rBot = Math.max(rBot, rTop * 0.5f * wb);
+        if (ty == 3) rBot = Math.max(rBot, rTop * 0.42f * wb);
+        float swayX = TornadoEffects.sway(c, time, rbase, false);
+        float swayZ = TornadoEffects.sway(c, time, rbase, true);
+        float vis = Math.max(1.0f, yb - (yb - prog * (yb - yG)));
+        float curlAmp = (ty == 4 ? 0.17f : 0.05f) * vis;
+        float spinK = 4.0f + 7.7f * Math.min(c.torEF, 3.0f) / 3.0f;
+        float formed = Storms.smooth01((prog - 0.6f) / 0.4f);
+        // диск: з'являється пізно, звужується й опускається разом із ниткою
+        float discT = Storms.smooth01((rot - 0.35f) / 0.65f);
+        float rd = (55.0f + 100.0f * discT) * (0.35f + 0.65f * discT) * (0.9f + 0.1f * (float) Math.sin(time * 0.01f + c.id));
+        float discR = rd * (1.0f - 0.45f * Storms.smooth01(prog));
+        // пил: слабке торнадо ледь помітне
+        float dust = Storms.smooth01((prog - 0.5f) / 0.45f);
+        float dustK = dust * (0.10f + 0.90f * Storms.smooth01(e / 2.0f));
+        float rg = (rbase * 4.5f + 14.0f) * (0.5f + 0.5f * dust);
+        float hd = 14.0f + rbase * 4.0f;
+        float inner = 0.0f;
+        sh.safeGetUniform("Tn0").set(c.torX(time), c.torZ(time), yG, 1.0f);
+        sh.safeGetUniform("Tn1").set(yb, prog, rTop, rBot);
+        sh.safeGetUniform("Tn2").set(swayX, swayZ, curlAmp, time * 0.0025f + c.id);
+        sh.safeGetUniform("Tn3").set(c.rotAngle(time), discR, discT, Math.min(1.0f, c.flash + inner));
+        sh.safeGetUniform("Tn4").set(rg, hd, TYPE_EXP[ty], dustK);
+        sh.safeGetUniform("Tn5").set(formed, spinK, rbase, (float) (c.id & 63));
+    }
+
     private static void uploadSqualls(ShaderInstance sh, float camXs, float camZs, float time) {
         Storms.Cell a = null;
         Storms.Cell b = null;
@@ -231,6 +296,7 @@ public final class VolClouds {
         sh.safeGetUniform("SunDir").set(sx, sy, 0.0f, 0.0f);
         sh.safeGetUniform("Tint").set(r, g, b, 1.0f);
         uploadSqualls(sh, (float) (cam.x - wx), (float) (cam.z - wz), time);
+        uploadTornado(sh, cam, time, baseY, wx, wz);
         sh.safeGetUniform("P2").set(centerX, centerZ, HALF, !stormClear ? 1.0f : 0.0f);
         sh.setSampler("Depth", mc.getMainRenderTarget().getDepthTextureId());
         sh.setSampler("Storm", stormTex.getId());

@@ -217,7 +217,8 @@ public final class CloudRenderer {
             RainShafts.render(cam, partial, time, height, level.getSeaLevel() - 20, modelView, projection);
         }
         RenderSystem.depthMask(true);
-        TornadoRenderer.render(cam, partial, time, height, r, g, b, modelView, projection);
+        if (vol) TornadoRenderer.clear();
+        else TornadoRenderer.render(cam, partial, time, height, r, g, b, modelView, projection);
         SandStormRenderer.render(level, cam, partial, time, modelView, projection);
         if (CloudConfig.RAINBOWS.get()) RainbowRenderer.render(level, cam, partial, time, modelView, projection);
         RenderSystem.setShaderColor(r2, g2, b2, 1.0f);
